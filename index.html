@@ -6092,7 +6092,7 @@ const TIFF_MAX_MPX = 120;      // au-delà : refus clair (mémoire du navigateur
 const TIFF_VIEW_MAX = 6000;    // plus grand côté de la version JPEG utilisée pour la maquette
 const tiffViewCache = new WeakMap();   // File TIFF -> File JPEG affichable
 let tiffIccWarned = false;
-function isTiffFile(f){ return !!f && (/^image\/tiff?$/i.test(f.type || '') || /\.tiff?$/i.test(f.name || '')); }
+function isTiffFile(f){ return !!f && (/^image\/tiff?$/i.test(f.type || '') || (/\.tiff?$/i.test(f.name || '') && !/^image\/(jpeg|png|webp)$/i.test(f.type || ''))); }
 function isImageLike(f){ return !!f && ((f.type && f.type.startsWith('image/')) || isTiffFile(f) || isRawFile(f)); }
 function viewFileOf(file){ return (file && tiffViewCache.get(file)) || file; }
 function srgbEncodeLut(){
@@ -6523,8 +6523,8 @@ function rafOrient(data, w, h, ori, ch){
    RAF « compressés sans perte » : pas encore décodés, l'aperçu JPEG intégré à l'appareil est utilisé à la place. */
 /* ----- LibRaw (WASM) : décodage des RAW (CR2/CR3, ARW, NEF, DNG, RW2, ORF… et RAF compressé). Chargé à la demande, déchargé quand la pile ne contient plus de RAW. */
 const RAW_RE = /\.(raf|arw|cr2|cr3|crw|nef|nrw|dng|rw2|orf|pef|srw|3fr|iiq|erf|mrw|kdc|dcr|rwl)$/i;
-function isRawFile(f){ return !!f && RAW_RE.test(f.name || ''); }
-function isRafFile(f){ return !!f && /\.raf$/i.test(f.name || ''); }
+function isRawFile(f){ return !!f && RAW_RE.test(f.name || '') && !/^image\/(jpeg|png|webp)$/i.test(f.type || ''); }
+function isRafFile(f){ return !!f && /\.raf$/i.test(f.name || '') && !/^image\/(jpeg|png|webp)$/i.test(f.type || ''); }
 function rawEngine(){ try{ return localStorage.getItem('lightcrab-raw-engine') === 'ref' ? 'ref' : 'fast'; }catch(e){ return 'fast'; } }   // 'fast' : démosaïque maison (X-Trans) / LibRaw rapide ; 'ref' : LibRaw qualité maximale
 const LR = { w:null, starting:null, id:0, pend:new Map(), tail:Promise.resolve(), timer:0, urls:[] };
 const LR_SET = { useCameraWb:true, noAutoBright:true, outputColor:1, gamm:[1/2.4, 12.92], bright:1.41, userQual:3, outputBps:8 };   // sRGB, +0,5 IL comme le chemin RAF
@@ -14156,14 +14156,16 @@ async function pasteOntoPhoto(id, adj, s, mode, srcName){
 async function processPendingBakes(){
   if(!pendingBakes.size || el('#edit-modal').style.display === 'flex') return;
   const entries = [...pendingBakes.entries()]; pendingBakes.clear();
-  let k = 0;
+  let k = 0, failed = [];
   for(const [id, a] of entries){
     k++; if(!photos[id]) continue;
     if(a.revert){ pushHistory(); revertPhotoToOriginal(photos[id]); continue; }
     showSavePill('Reconstruction des retouches (' + k + '/' + entries.length + ')…', Math.round(k/entries.length*100));
-    try{ await bakePhotoFromRecipe(photos[id], { useEdited:true, recipe:a.recipe, preset:a.preset }); }catch(e){ console.warn('Reconstruction impossible', e); }
+    try{ await bakePhotoFromRecipe(photos[id], { useEdited:true, recipe:a.recipe, preset:a.preset }); }catch(e){ console.warn('Reconstruction impossible', e); failed.push((photos[id] && photos[id].name) || id); }
   }
-  updateSavePill('Retouches appliquées ✓', 100); hideSavePillDelayed(); renderAll(); saveStructure();
+  if(failed.length){ updateSavePill('Retouches non appliquées : ' + failed.length, 100); toast('⚠ Retouche non appliquée à la maquette : ' + failed.slice(0,3).join(', '), true); }
+  else updateSavePill('Retouches appliquées ✓', 100);
+  hideSavePillDelayed(); renderAll(); saveStructure();
 }
 /* ----- fenêtre « Coller les réglages » ----- */
 const PASTE = { ids:[], global:100, per:{}, custom:{}, cats:new Set(), mode:'replace', busy:false };
@@ -16979,7 +16981,7 @@ async function commitEditFromCanvas(canvas){
   if(!p) return;
   const blob = await new Promise(res=> canvas.toBlob(res, 'image/jpeg', 0.92));
   if(!blob){ toast("Échec du traitement de l'image."); return; }
-  const file = new File([blob], p.name, { type:'image/jpeg' });
+  const file = new File([blob], String(p.name || 'photo').replace(/\.[^.\/\\]+$/, '') + '.jpg', { type:'image/jpeg' }); // jamais l'extension .RAF/.tif : sinon le JPEG retouché était relu comme un RAW et la retouche n'apparaissait pas dans la maquette
   const thumbUrl = await makeThumb(file);
   if(p.edited){
     if(p.edited.thumbUrl) URL.revokeObjectURL(p.edited.thumbUrl);
@@ -21689,6 +21691,185 @@ function lcLayoutMode(){
     scheduleEditPreview();
   }, true);
   ['pointerup','pointercancel'].forEach(t=> wrap.addEventListener(t, e=>{ pts.delete(e.pointerId); if(pts.size < 2) pinch = null; }, true));
+})();
+
+/* ===== Convertisseur RAW par lots (onglet autonome : ne touche ni à la maquette ni à la retouche) ===== */
+(function(){
+  const CV = { files:[], running:false, cancel:false, dir:null };
+  const RAWISH = f=> isRawFile(f) || isTiffFile(f) || /^image\/(jpeg|png|webp)$/i.test(f.type||'');
+  const css = document.createElement('style');
+  css.textContent = `#conv-view{position:fixed;left:0;right:0;bottom:0;z-index:1000;background:var(--bg,#e9e9ea);color:var(--text,#222);overflow:auto;padding:18px;display:none}
+  #conv-view select,#conv-view input[type=number],#conv-view input[type=text]{background:var(--bg-panel,#fff);color:var(--text,#222);border:1px solid var(--line-strong,#999);border-radius:6px;padding:4px 6px}
+  #conv-view button{padding:6px 12px;border-radius:7px;border:1px solid var(--line-strong,#999);background:var(--bg-panel,#fff);color:var(--text,#222)}
+  #conv-view button#conv-go,#conv-view button#conv-open{background:var(--accent,#1f6fdb);border-color:var(--accent,#1f6fdb);color:#fff}
+  #btn-conv .cv-t{display:inline}
+  @media (max-width:1500px){ #btn-conv .cv-t{display:none} #btn-conv{padding:6px 9px !important} }
+  #modebar #tabs{min-width:0;flex:0 1 auto;overflow:hidden}
+  #conv-view .cv-box{max-width:980px;margin:0 auto;display:grid;gap:12px}
+  #conv-view h2{margin:0;font-size:20px}
+  #conv-drop{border:2px dashed var(--line-strong,#888);border-radius:12px;padding:22px;text-align:center;cursor:pointer}
+  #conv-drop.over{border-color:#4a86ff;background:rgba(74,134,255,.1)}
+  #conv-view .cv-row{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+  #conv-view label{display:flex;gap:6px;align-items:center}
+  #conv-list{max-height:34vh;overflow:auto;border:1px solid var(--line-strong,#999);border-radius:8px;font-size:13px}
+  #conv-list div{display:flex;justify-content:space-between;gap:10px;padding:4px 10px;border-bottom:1px solid #3333}
+  #conv-view button{cursor:pointer}
+  #conv-bar{height:10px;background:var(--line,#ccc);border-radius:6px;overflow:hidden}#conv-bar i{display:block;height:100%;width:0;background:var(--accent,#1f6fdb)}`;
+  document.head.appendChild(css);
+  const v = document.createElement('div'); v.id = 'conv-view';
+  v.innerHTML = `<div class="cv-box">
+   <h2>🔄 Convertisseur RAW par lots</h2>
+   <div id="conv-drop">Dépose ici des fichiers RAW (RAF, ARW, CR2/CR3, NEF, DNG, RW2, ORF…) ou clique pour les choisir<input id="conv-input" type="file" multiple style="display:none"></div>
+   <div id="conv-list"></div>
+   <div class="cv-row">
+     <label>Format <select id="conv-fmt"><option value="jpeg" selected>JPEG</option><option value="png">PNG (sans perte, très lourd)</option></select></label>
+     <label>Qualité JPEG <input id="conv-q" type="range" min="70" max="100" value="98"><b id="conv-qv">98</b> <small>(100 = maximum, fichiers plus lourds)</small></label>
+     <label>Côté max (px, 0 = taille d'origine) <input id="conv-max" type="number" min="0" step="100" value="0" style="width:90px"></label>
+   </div>
+   <div class="cv-row">
+     <label>Look de départ <select id="conv-look"></select></label>
+     <label><input id="conv-exif" type="checkbox" checked> Garder l'EXIF (JPEG)</label>
+     <label>Suffixe du nom <input id="conv-suffix" type="text" value="" placeholder="ex. -web" style="width:90px"></label>
+   </div>
+   <div class="cv-row">
+     <label><input id="conv-lib" type="checkbox" checked> Ajouter les JPEG à LightCrab (Retouche / Maquette)</label>
+     <label>Enregistrer aussi les fichiers : <select id="conv-out"><option value="zip">dans une archive ZIP</option><option value="dir">dans un dossier</option><option value="files">un fichier à la fois</option><option value="none">non (seulement LightCrab)</option></select></label>
+   </div>
+   <div class="cv-row">
+     <button id="conv-dir" style="display:none">📂 Choisir le dossier de sortie…</button><span id="conv-dirname"></span>
+     <button id="conv-go">▶ Convertir</button><button id="conv-stop" style="display:none">⏹ Arrêter</button><button id="conv-clear">Vider la liste</button><button id="conv-open" style="display:none">✏️ Ouvrir dans Retouche</button>
+   </div>
+   <div id="conv-bar"><i></i></div><div id="conv-msg" style="font-size:13px;opacity:.85"></div>
+   <div style="font-size:12px;opacity:.7">Les fichiers de la maquette ne sont pas modifiés. « Standard appareil » ajoute un peu de contraste et de couleur, car un RAW brut est volontairement plus plat que le JPEG d'un appareil ou l'aperçu d'un visionneur.</div>
+  </div>`;
+  document.body.appendChild(v);
+  const $ = s=> v.querySelector(s);
+  /* looks */
+  const GENERIC = { contrast:18, highlights:-12, shadows:12, whites:6, blacks:-8, vibrance:10, saturation:8, sharpness:12 };
+  const looks = [['none','Neutre (RAW tel quel)'],['std','Standard appareil (contraste + couleur)']];
+  try{ builtinPresetsList().forEach((x,i)=> looks.push(['p'+i, 'Preset : ' + (x.name||('#'+i))])); }catch(e){}
+  $('#conv-look').innerHTML = looks.map(l=>'<option value="'+l[0]+'">'+l[1].replace(/</g,'&lt;')+'</option>').join('');
+  $('#conv-look').value = 'std';
+  function recipeFor(code){
+    const r = neutralRecipe();
+    if(code === 'none') return r;
+    if(code === 'std') return Object.assign(r, GENERIC);
+    const x = builtinPresetsList()[+code.slice(1)] || {};
+    for(const k in x){ if(k === 'name' || x[k] == null || !(k in r)) continue; r[k] = JSON.parse(JSON.stringify(x[k])); }
+    return r;
+  }
+  function render(){
+    $('#conv-list').innerHTML = CV.files.map(e=>'<div><span>'+e.f.name.replace(/</g,'&lt;')+'</span><span>'+e.st+'</span></div>').join('') || '<div><span>Aucun fichier</span></div>';
+  }
+  function add(list){ for(const f of list){ if(!RAWISH(f)) continue; if(CV.files.some(e=>e.f.name===f.name && e.f.size===f.size)) continue; CV.files.push({f, st:'en attente'}); } render(); }
+  const drop = $('#conv-drop');
+  drop.addEventListener('click', ()=> $('#conv-input').click());
+  $('#conv-input').addEventListener('click', e=> e.stopPropagation());
+  $('#conv-input').addEventListener('change', e=>{ add([...e.target.files]); e.target.value=''; });
+  ['dragenter','dragover'].forEach(t=> v.addEventListener(t, e=>{ e.preventDefault(); e.stopPropagation(); drop.classList.add('over'); }));
+  v.addEventListener('dragleave', e=>{ if(e.target === drop) drop.classList.remove('over'); });
+  v.addEventListener('drop', e=>{ e.preventDefault(); e.stopPropagation(); drop.classList.remove('over'); add([...(e.dataTransfer.files || [])]); });
+  $('#conv-q').addEventListener('input', e=> $('#conv-qv').textContent = e.target.value);
+  $('#conv-clear').addEventListener('click', ()=>{ if(!CV.running){ CV.files = []; render(); } });
+  $('#conv-stop').addEventListener('click', ()=>{ CV.cancel = true; });
+  if(!window.showDirectoryPicker) $('#conv-out').querySelector('option[value=dir]').remove();
+  $('#conv-out').addEventListener('change', ()=>{ $('#conv-dir').style.display = $('#conv-out').value === 'dir' ? '' : 'none'; });
+  $('#conv-dir').addEventListener('click', async ()=>{ try{ CV.dir = await window.showDirectoryPicker({ mode:'readwrite' }); $('#conv-dirname').textContent = '📁 ' + CV.dir.name; }catch(e){} });
+  async function convertOne(f, o){
+    let src;
+    if(isRawFile(f) || isTiffFile(f)){ const dec = await decodeTiff(f); src = dec.canvas || dec; }
+    else { src = await createImageBitmap(f); }
+    let W = src.width, H = src.height;
+    const s = (o.max > 0 && Math.max(W,H) > o.max) ? o.max / Math.max(W,H) : 1;
+    const w = Math.max(1, Math.round(W*s)), h = Math.max(1, Math.round(H*s));
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const ctx = cv.getContext('2d', { willReadFrequently:true });
+    ctx.imageSmoothingQuality = 'high'; ctx.drawImage(src, 0, 0, w, h);
+    if(o.look !== 'none'){ const id = ctx.getImageData(0,0,w,h); processImageDataWithRecipe(id, recipeFor(o.look)); ctx.putImageData(id,0,0); }
+    const mime = o.fmt === 'png' ? 'image/png' : 'image/jpeg';
+    let blob = await new Promise(res=> cv.toBlob(res, mime, o.q/100));
+    if(!blob) throw new Error('encodage impossible');
+    if(o.fmt === 'jpeg' && o.exif){
+      try{
+        const ex = await extractAnyExif(f);
+        if(ex){ const bytes = new Uint8Array(await blob.arrayBuffer()); const out = insertExifIntoJpeg(bytes, normalizeExifForExport(ex, w, h)); if(out) blob = new Blob([out], { type:mime }); }
+      }catch(e){ console.warn('EXIF non copié', e); }
+    }
+    cv.width = cv.height = 1;
+    // libération mémoire : le décodage plein format du RAW (≈100 Mo pour 26 Mpx) ne reste pas dans le cache
+    try{ for(let i = rafCanvasCache.length - 1; i >= 0; i--) if(rafCanvasCache[i].file === f) rafCanvasCache.splice(i, 1); }catch(_){}
+    try{ if(src && src.close) src.close(); }catch(_){}
+    src = null;
+    return blob;
+  }
+  function dl(name, blob){ const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=> URL.revokeObjectURL(a.href), 8000); }
+  let zipBuf = [], zipBytes = 0, zipN = 0;
+  async function flushZip(force){
+    if(!zipBuf.length || (!force && zipBytes < 600e6)) return;
+    zipN++; dl('LightCrab-conversion' + (zipN > 1 || !force ? '-partie' + zipN : '') + '.zip', makeZip(zipBuf)); zipBuf = []; zipBytes = 0;
+  }
+  async function save(name, blob, mode){
+    if(mode === 'none') return;
+    if(mode === 'zip'){ zipBuf.push({ name, data: new Uint8Array(await blob.arrayBuffer()) }); zipBytes += blob.size; await flushZip(false); return; }
+    if(mode === 'dir' && CV.dir){ const fh = await CV.dir.getFileHandle(name, { create:true }); const w = await fh.createWritable(); await w.write(blob); await w.close(); return; }
+    dl(name, blob);
+  }
+  $('#conv-go').addEventListener('click', async ()=>{
+    if(CV.running) return; const todo = CV.files.filter(e=> !/^terminé/.test(e.st)); if(!todo.length){ $('#conv-msg').textContent = 'Rien à convertir.'; return; }
+    const o = { fmt:$('#conv-fmt').value, q:+$('#conv-q').value, max:+$('#conv-max').value||0, look:$('#conv-look').value, exif:$('#conv-exif').checked, lib:$('#conv-lib').checked, out:$('#conv-out').value };
+    if(o.out === 'dir' && !CV.dir){ $('#conv-msg').textContent = 'Choisis d\'abord le dossier de sortie.'; return; }
+    if(!o.lib && o.out === 'none'){ $('#conv-msg').textContent = 'Choisis au moins une destination.'; return; }
+    CV.ids = []; zipBuf = []; zipBytes = 0; zipN = 0; $('#conv-open').style.display = 'none'; let libQ = [];
+    const suffix = $('#conv-suffix').value.replace(/[\\/:*?"<>|]/g,''), ext = o.fmt === 'png' ? 'png' : 'jpg';
+    CV.running = true; CV.cancel = false; $('#conv-go').style.display = 'none'; $('#conv-stop').style.display = '';
+    let done = 0, bad = 0; const t0 = Date.now();
+    for(const e of todo){
+      if(CV.cancel) break;
+      e.st = 'en cours…'; render();
+      try{
+        const blob = await convertOne(e.f, o);
+        const outName = e.f.name.replace(/\.[^.]+$/, '') + suffix + '.' + ext;
+        await save(outName, blob, o.out);
+        if(o.lib){ libQ.push(new File([blob], outName, { type: blob.type, lastModified: e.f.lastModified || Date.now() })); if(libQ.length >= 8){ const rr = await importFiles(libQ); CV.ids.push(...rr.newIds, ...rr.matchedIds); libQ = []; } }
+        e.st = 'terminé ✓'; done++;
+      }catch(err){ e.st = 'erreur : ' + (err && err.message || err); bad++; console.warn(err); }
+      render();
+      const k = done + bad, el_ = (Date.now()-t0)/1000, left = Math.round(el_/k*(todo.length-k));
+      $('#conv-bar i').style.width = Math.round(k/todo.length*100) + '%';
+      $('#conv-msg').textContent = k + '/' + todo.length + ' — reste ≈ ' + left + ' s' + (bad ? ' — ' + bad + ' erreur(s)' : '');
+      await new Promise(r=> setTimeout(r, 0));
+    }
+    try{
+      if(libQ.length){ const rr = await importFiles(libQ); CV.ids.push(...rr.newIds, ...rr.matchedIds); }
+      await flushZip(true);
+    }catch(err){ console.warn(err); $('#conv-msg').textContent = 'Erreur finale : ' + (err && err.message || err); }
+    zipBuf = []; libQ = []; CV.files.forEach(e=>{ if(e.st === 'terminé ✓') e.st = 'terminé ✓ (mémoire libérée)'; }); render();
+    CV.running = false; $('#conv-go').style.display = '';
+    if(CV.ids.length) $('#conv-open').style.display = ''; $('#conv-stop').style.display = 'none';
+    $('#conv-msg').textContent = (CV.cancel ? 'Arrêté. ' : 'Terminé. ') + done + ' converti(s)' + (bad ? ', ' + bad + ' erreur(s)' : '') + '.';
+  });
+  $('#conv-open').addEventListener('click', async ()=>{
+    hideConv(); try{ renderAll(); await openEditModal(CV.ids[0]); }catch(e){ console.warn(e); toast('Ouvre Retouche et choisis la photo dans le bac.', true); }
+  });
+  render();
+  /* onglet */
+  const tabs = document.getElementById('tabs');
+  const btn = document.createElement('button'); btn.className = 'mode-btn'; btn.id = 'btn-conv'; btn.innerHTML = '🔄<span class="cv-t"> Convertisseur RAW</span>';
+  btn.title = 'Convertir un lot de fichiers RAW en JPEG / PNG';
+  tabs.appendChild(btn);
+  function hideConv(){ v.style.display = 'none'; btn.classList.remove('active'); try{ updateModeUi(); }catch(e){} }
+  const _upd = updateModeUi;
+  updateModeUi = function(){ _upd.apply(this, arguments); if(v.style.display === 'block'){ tabs.querySelectorAll('button').forEach(b=> b.classList.toggle('active', b === btn)); } };
+  btn.addEventListener('click', ()=>{
+    const em = document.getElementById('edit-modal');
+    if(em && em.style.display === 'flex'){ queueBakeOfCurrent(); flushEditDraft(); em.style.display = 'none'; setTimeout(processPendingBakes, 60); }
+    tabs.querySelectorAll('button').forEach(b=> b.classList.remove('active'));
+    btn.classList.add('active');
+    const mb = document.getElementById('modebar') || tabs;
+    v.style.top = Math.round(mb.getBoundingClientRect().bottom) + 'px';
+    v.style.display = 'block';
+  });
+  tabs.addEventListener('click', e=>{ const b = e.target.closest('button'); if(b && b !== btn) hideConv(); }, true);
 })();
 </script>
 </body>
