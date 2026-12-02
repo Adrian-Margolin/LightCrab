@@ -1714,7 +1714,7 @@ body.m-land-small #histo-panel, body.m-land-small #edit-filmstrip-wrap{ display:
           <button id="fm-paste-plan">📋 Importer une disposition depuis du texte collé…</button>
         </div>
       </div>
-      <span class="count" id="stock-count"></span><button id="btn-clear-stock" title="Retire du bac les photos qui ne sont pas placées dans la maquette (la maquette ne change pas)" style="display:none">🧹 Vider le bac</button>
+      <span class="count" id="stock-count"></span>
       <div class="spacer"></div>
       <div class="tb-group">
         <div id="file-menu-wrap">
@@ -1753,7 +1753,7 @@ body.m-land-small #histo-panel, body.m-land-small #edit-filmstrip-wrap{ display:
       <button id="stock-corner-btn" title="Masquer / afficher le bac à photo"><span class="sc-ic">◧</span></button>
       <div id="stock-panel">
         <div id="stock-header">
-          <div class="sh-top"><h3>Bac à photo</h3><button id="stock-hide-btn" title="Masquer le bac à photo">‹ Masquer</button></div>
+          <div class="sh-top"><h3>Bac à photo</h3><span style="display:flex;gap:6px"><button id="stock-clear-btn" title="Retirer du bac toutes les photos non placées (la maquette ne change pas ; Ctrl+Z annule)">🧹 Vider</button><button id="stock-hide-btn" title="Masquer le bac à photo">‹ Masquer</button></span></div>
           <div class="sh-tools"><button id="stock-sandwich-btn" title="Sandwich : superposer les photos sélectionnées (2 à 6)">🥪</button><select id="stock-sort" class="mini-sort" title="Trier les photos du bac (l'ordre change aussi dans Modifier, Export et Diaporama)"><option value="">⇅ A→Z</option><option value="name-asc">Nom (A → Z)</option><option value="name-desc">Nom (Z → A)</option><option value="added-asc">Date d'ajout au bac (anciennes d'abord)</option><option value="added-desc">Date d'ajout au bac (récentes d'abord)</option><option value="date-asc">Date du fichier (anciennes d'abord)</option><option value="date-desc">Date du fichier (récentes d'abord)</option><option value="rating">Note (meilleures d'abord)</option><option value="label">Couleur (rouge → violet)</option></select><input type="range" id="stock-size-quick" min="70" max="220" value="120" title="Taille des vignettes du bac à photo"></div>
         </div>
         <div id="stock-drop">
@@ -7827,7 +7827,7 @@ el('#setting-vert-scale').addEventListener('input', e=>{
   document.documentElement.style.setProperty('--vert-scale', (e.target.value/100));
   try{ justifyAllCards(); }catch(_){}
 });
-el('#btn-clear-stock').addEventListener('click', clearStock);
+el('#stock-clear-btn').addEventListener('click', clearStock);
 { const jc = el('#setting-justify'); jc.checked = justifyOn(); jc.addEventListener('change', e=>{ try{ localStorage.setItem('lightcrab-justify', e.target.checked ? '1' : '0'); }catch(_){} renderAll(); }); }
 
 /* ---------- Menu "Fichier / Export" ---------- */
@@ -7987,7 +7987,7 @@ function renderStock(){
   stockDrop.querySelectorAll('.thumb').forEach(n=>n.remove());
   el('#stock-empty').style.display = stock.length ? 'none' : 'block';
   const shownStock = stock.filter(id=> photos[id] && (!filterActive() || passesFilter(photos[id])));
-  { const cb = el('#btn-clear-stock'); if(cb) cb.style.display = stock.length ? '' : 'none'; }
+  { const cb = el('#stock-clear-btn'); if(cb){ cb.disabled = !stock.length; cb.style.opacity = stock.length ? '' : '.45'; } }
   el('#stock-count').textContent = stock.length ? (filterActive() ? shownStock.length + ' / ' + stock.length + ' (filtre)' : stock.length + ' en attente') : '';
 
   const frag = document.createDocumentFragment();
@@ -9330,6 +9330,7 @@ el('#export-run').addEventListener('click', async ()=>{
 
     const wantThumbs = thumbsEnabled && (exportFormat === 'html' || exportFormat === 'images-zip');
 
+    xpMq = {};
     const encoded = {}; // id -> dataURL (pleine taille / qualité choisie)
     const encodedThumbs = {}; // id -> dataURL (miniature), rempli seulement si demandé
     for(let i=0; i<uniqueIds.length; i++){
@@ -9338,6 +9339,7 @@ el('#export-run').addEventListener('click', async ()=>{
       el('#export-progress-text').textContent = `Préparation des images… (${i+1}/${uniqueIds.length})`;
       encoded[id] = await encodeForExport(dispFile(p), compress, quality);
       await ensureAspect(id);
+      if(p.mq && p.mq.thumbUrl){ try{ const bl = await (await fetch(p.mq.thumbUrl)).blob(); xpMq[id] = await new Promise((res, rej)=>{ const fr = new FileReader(); fr.onload = ()=> res(fr.result); fr.onerror = rej; fr.readAsDataURL(bl); }); }catch(e){ console.warn('Version maquette non exportée', e); } }
       if(wantThumbs){
         encodedThumbs[id] = await makeThumbDataUrl(dispFile(p), thumbSize);
       }
@@ -9372,6 +9374,7 @@ el('#export-run').addEventListener('click', async ()=>{
    les <img> pointent vers la miniature et portent la pleine résolution dans
    data-full, pour un agrandissement au clic géré par le script de la page
    exportée — sinon l'image affichée est directement la pleine résolution. */
+let xpMq = {};   // id -> dataURL de la « version maquette » (si la photo en a une)
 function buildExportPagesHtml(encoded, thumbs){
   return rows.map((row)=>{
     if(row.type === 'text'){
@@ -9383,13 +9386,16 @@ function buildExportPagesHtml(encoded, thumbs){
       const cellsJ = row.slots.map(id=>{
         const ar = photos[id]._ar, w = ar < 1 ? ar / vs : ar; sum += w;
         const sc = ar < 1 ? ` style=\"max-width:${Math.round(vs*100)}%;max-height:${Math.round(vs*100)}%\"` : '';
-        const imgTag = (thumbs && thumbs[id]) ? `<img class=\"xp-clickable\" src=\"${thumbs[id]}\" data-full=\"${encoded[id]}\" alt=\"\"${sc}>` : `<img src=\"${encoded[id]}\" alt=\"\"${sc}>`;
+        const imgTag = xpMq[id] ? `<img class=\"xp-clickable\" src=\"${xpMq[id]}\" data-full=\"${encoded[id]}\" alt=\"\"${sc}>` : (thumbs && thumbs[id]) ? `<img class=\"xp-clickable\" src=\"${thumbs[id]}\" data-full=\"${encoded[id]}\" alt=\"\"${sc}>` : `<img src=\"${encoded[id]}\" alt=\"\"${sc}>`;
         return `<div class=\"xp-slot\" style=\"flex:${w} 1 0;min-height:0\">${imgTag}</div>`;
       }).join('');
       return `<div class=\"xp-pair xp-just\" style=\"aspect-ratio:${sum};gap:3px;border:none;box-shadow:none;border-radius:0;overflow:visible;background:transparent\">${cellsJ}</div>`;
     }
     const cells = row.slots.map(id=>{
       if(id && encoded[id]){
+        if(xpMq[id]){
+          return `<div class="xp-slot"><img class="xp-clickable" src="${xpMq[id]}" data-full="${encoded[id]}" alt=""></div>`;
+        }
         if(thumbs && thumbs[id]){
           return `<div class="xp-slot"><img class="xp-clickable" src="${thumbs[id]}" data-full="${encoded[id]}" alt=""></div>`;
         }
@@ -9403,26 +9409,44 @@ function buildExportPagesHtml(encoded, thumbs){
 
 function exportAsHtml(author, title, encoded, thumbs){
   const pagesHtml = buildExportPagesHtml(encoded, thumbs);
-  const lightboxBlock = thumbs ? `
-<div id="xp-lightbox" onclick="this.style.display='none'">
-  <img id="xp-lightbox-img" src="">
-</div>
+  const wantLb = !!thumbs || Object.keys(xpMq).length > 0;
+  const lightboxBlock = wantLb ? `
+<div id="xp-lightbox"><img id="xp-lightbox-img" src="" alt="" draggable="false"></div>
 <script>
+(function(){
+  var lb = document.getElementById('xp-lightbox'), im = document.getElementById('xp-lightbox-img');
+  var k = 1, x = 0, y = 0, drag = null, moved = false;
+  function apply(){ im.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + k + ')'; im.style.cursor = k > 1.01 ? 'grab' : 'zoom-out'; }
+  function openLb(src){ im.src = src; k = 1; x = 0; y = 0; apply(); lb.style.display = 'flex'; document.documentElement.style.overflow = 'hidden'; document.body.style.overflow = 'hidden'; }
+  function closeLb(){ lb.style.display = 'none'; im.src = ''; document.documentElement.style.overflow = ''; document.body.style.overflow = ''; }
   document.querySelectorAll('.xp-clickable').forEach(function(img){
     img.style.cursor = 'zoom-in';
-    img.addEventListener('click', function(){
-      document.getElementById('xp-lightbox-img').src = img.getAttribute('data-full');
-      document.getElementById('xp-lightbox').style.display = 'flex';
-    });
+    img.addEventListener('click', function(){ openLb(img.getAttribute('data-full')); });
   });
+  lb.addEventListener('wheel', function(e){
+    e.preventDefault();
+    var r = im.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    var k2 = Math.max(1, Math.min(12, k * Math.exp(-e.deltaY * 0.0018)));
+    x += (e.clientX - cx) * (1 - k2 / k); y += (e.clientY - cy) * (1 - k2 / k); k = k2;
+    if(k <= 1.001){ k = 1; x = 0; y = 0; }
+    apply();
+  }, { passive: false });
+  lb.addEventListener('touchmove', function(e){ e.preventDefault(); }, { passive: false });
+  im.addEventListener('pointerdown', function(e){ if(k <= 1.01) return; drag = { sx: e.clientX, sy: e.clientY, ox: x, oy: y }; moved = false; im.setPointerCapture(e.pointerId); im.style.cursor = 'grabbing'; e.preventDefault(); });
+  im.addEventListener('pointermove', function(e){ if(!drag) return; var dx = e.clientX - drag.sx, dy = e.clientY - drag.sy; if(Math.abs(dx) + Math.abs(dy) > 3) moved = true; x = drag.ox + dx; y = drag.oy + dy; apply(); });
+  im.addEventListener('pointerup', function(){ drag = null; apply(); });
+  im.addEventListener('dblclick', function(e){ e.preventDefault(); k = 1; x = 0; y = 0; apply(); });
+  lb.addEventListener('click', function(e){ if(moved){ moved = false; return; } if(e.target === im && k > 1.01) return; closeLb(); });
+  document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && lb.style.display === 'flex'){ e.preventDefault(); closeLb(); } });
+})();
 <\/script>` : '';
-  const lightboxCss = thumbs ? `
+  const lightboxCss = wantLb ? `
   .xp-clickable{ cursor: zoom-in; }
   #xp-lightbox{
-    display:none; position:fixed; inset:0; background:rgba(15,15,17,.92);
-    align-items:center; justify-content:center; z-index:999; cursor:zoom-out;
+    display:none; position:fixed; inset:0; background:rgba(15,15,17,.94);
+    align-items:center; justify-content:center; z-index:999; cursor:zoom-out; overflow:hidden; overscroll-behavior:contain; touch-action:none;
   }
-  #xp-lightbox img{ max-width:92vw; max-height:92vh; box-shadow:0 8px 40px rgba(0,0,0,.5); }` : '';
+  #xp-lightbox img{ max-width:96vw; max-height:96vh; box-shadow:0 8px 40px rgba(0,0,0,.5); transform-origin:center center; user-select:none; -webkit-user-drag:none; will-change:transform; }` : '';
 
   const doc = `<!DOCTYPE html>
 <html lang="fr">
@@ -9458,7 +9482,6 @@ function exportAsHtml(author, title, encoded, thumbs){
 <main>
 ${pagesHtml}
 </main>
-<footer>Maquette réalisée avec l'atelier de mise en page photo</footer>
 ${lightboxBlock}
 </body>
 </html>`;
