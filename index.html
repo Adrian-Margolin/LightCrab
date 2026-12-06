@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="fr">
-<head>
+<head><script>window.__kh=[];window.addEventListener('keydown',function(e){for(var i=0;i<window.__kh.length;i++){if(window.__kh[i](e)){e.stopImmediatePropagation();return;}}},true);</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%F0%9F%A6%80%3C/text%3E%3C/svg%3E">
@@ -1460,7 +1460,8 @@
   html[data-theme="dark"] .rl-ui button:hover, html[data-theme="dark"] .rl-row button:hover{ background:rgba(255,255,255,.14); }
   /* ---------- v10 ---------- */
   html[data-theme="dark"]{ filter:invert(1); background:var(--bg); }
-  html[data-theme="dark"] img, html[data-theme="dark"] canvas, html[data-theme="dark"] video, html[data-theme="dark"] input[type=color]{ filter:invert(1); }
+  html[data-theme="dark"] .ds-sw{ filter:invert(1); }
+html[data-theme="dark"] img, html[data-theme="dark"] canvas, html[data-theme="dark"] video, html[data-theme="dark"] input[type=color]{ filter:invert(1); }
   html[data-theme="dark"] #modebar, html[data-theme="dark"] #lc-tip, html[data-theme="dark"] #rl-flash, html[data-theme="dark"] .toast{ filter:invert(1); }
   .histo-box{ background:#f1f2f4 !important; border:1px solid var(--line); }
   html[data-theme="dark"] .histo-box{ background:#dcdcdc !important; }   /* inversé à l'écran : fond sombre */
@@ -7990,6 +7991,10 @@ stockDrop.addEventListener('drop', e=>{
 /* ---------- Rendu : stock ---------- */
 
 function renderStock(){
+  const keep = []; for(let n = stockDrop; n && n !== document.documentElement; n = n.parentElement){ if(n.scrollTop > 0) keep.push([n, n.scrollTop]); }
+  try{ renderStock0(); } finally { const back = ()=> keep.forEach(([n, t])=>{ n.scrollTop = t; }); back(); requestAnimationFrame(back); }
+}
+function renderStock0(){
   stockDrop.querySelectorAll('.thumb').forEach(n=>n.remove());
   el('#stock-empty').style.display = stock.length ? 'none' : 'block';
   const shownStock = stock.filter(id=> photos[id] && (!filterActive() || passesFilter(photos[id])));
@@ -8224,6 +8229,7 @@ function renderBoard(){
             <button class="edit-btn" title="Retouche">🎛️</button>
             <button class="clear-btn" title="Retirer">×</button>`;
           { const rq = document.createElement('div'); rq.className = 'rl-quick rl-ui'; slot.appendChild(rq); fillRateRow(rq, id); }
+          { const td = window.__textDocOf && window.__textDocOf(p); if(td){ const eb = document.createElement('button'); eb.className = 'edit-btn'; eb.title = 'Изменить текст'; eb.textContent = '✎'; eb.style.cssText = 'position:absolute;left:6px;top:6px;z-index:3;'; eb.addEventListener('mousedown', e=> e.stopPropagation()); eb.addEventListener('click', e=>{ e.stopPropagation(); window.__openTextEd(idx, slotIdx, id); }); slot.appendChild(eb); } }
           slot.querySelector('img').addEventListener('click', ()=> openLightbox(id));
           slot.querySelector('img').addEventListener('load', e=>{
             if(e.target.naturalHeight > e.target.naturalWidth) slot.classList.add('is-vertical');
@@ -8247,9 +8253,10 @@ function renderBoard(){
           makeSlotDraggableSource(slot, id, 'pair', {pair: idx, slot: slotIdx});
           attachContextMenu(slot, id, 'pair', {pair: idx, slot: slotIdx});
         } else {
-          slot.innerHTML = `<span class="empty-hint">glisser ici</span>`;
+          slot.innerHTML = `<span class="empty-hint">glisser ici</span><button class="slot-text-btn" title="Добавить текст в эту рамку" style="margin-top:8px;">✎ Текст</button>`;
         }
         attachSlotDropTarget(slot, idx, slotIdx);
+        { const tb = slot.querySelector('.slot-text-btn'); if(tb){ tb.addEventListener('mousedown', e=> e.stopPropagation()); tb.addEventListener('click', e=>{ e.stopPropagation(); window.__openTextEd(idx, slotIdx); }); } }
         card.appendChild(slot);
       });
     }
@@ -21020,7 +21027,7 @@ function buildProjectFile(){
   return {
     type:'lightcrab-project', version:1, generator:APP_CREDIT, savedAt:new Date().toISOString(),
     structure:{ version:2, savedAt:Date.now(), photosMeta, stock, rows, photoOrder, pageBg, nextId },
-    applied, drafts:draftMemory, luts, drawings:(window.__dessin ? window.__dessin.exp() : {}),
+    applied, drafts:draftMemory, luts, drawings:(window.__dessin ? window.__dessin.exp() : {}), textdocs:(window.__txt ? window.__txt.exp() : {}),
     diaporama:{ duration:SS.duration, fade:SS.fade, mode:SS.mode, includeText:SS.includeText, useFilter:SS.useFilter, loop:SS.loop, size:SS.size, musicLoop:SS.musicLoop, fadeOut:SS.fadeOut }
   };
 }
@@ -21140,7 +21147,7 @@ async function restoreProject(data, getFile, getEdited){
     }
     // retouches appliquées : on remet l'image retouchée enregistrée ; si elle manque, elle sera recalculée à partir de l'original
     const bake = { luts:{}, drafts:data.drafts || {}, applied:{}, diaporama:data.diaporama };
-    try{ if(data.drawings && window.__dessin) window.__dessin.imp(data.drawings); }catch(e){ console.warn(e); }
+    try{ if(data.drawings && window.__dessin) window.__dessin.imp(data.drawings); if(data.textdocs && window.__txt) window.__txt.imp(data.textdocs); }catch(e){ console.warn(e); }
     for(const p of Object.values(photos)){
       const key = draftKeyOf(p), ap = (data.applied || {})[key];
       if(!ap || !ap.recipe) continue;
@@ -22322,7 +22329,81 @@ function lcLayoutMode(){
     b.setAttribute('data-tip', 'Dessin : crayon, plume, pinceau, spray, gomme, remplissage, texte (sur calques)'); b.style.cssText = 'width:auto;padding:0 10px;'; b.textContent = '✏ Dessin';
     b.onclick = function(){ m.classList.remove('open'); open(); }; m.appendChild(b);
   });
-  document.addEventListener('keydown', function(e){ if(box && box.style.display === 'flex'){ if(e.key === 'Escape'){ e.stopPropagation(); close(); } else if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z'){ e.stopPropagation(); e.preventDefault(); $('#ds-undo').click(); } else if((e.key === 'Delete' || e.key === 'Backspace') && selT >= 0 && document.activeElement && document.activeElement.tagName !== 'INPUT'){ e.stopPropagation(); e.preventDefault(); texts.splice(selT, 1); selT = -1; draw(); } } }, true);
+  window.__kh.push(function(e){ if(!(box && box.style.display === 'flex')) return false; var inp = document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName);
+    if(e.key === 'Escape'){ close(); } else if((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !inp){ e.preventDefault(); $('#ds-undo').click(); }
+    else if((e.key === 'Delete' || e.key === 'Backspace') && selT >= 0 && !inp){ e.preventDefault(); texts.splice(selT, 1); selT = -1; draw(); }
+    return true; });
+})();
+</script>
+<script>
+/* ===== Texte dans une case vide de la maquette : éditeur riche (gras, italique, souligné, surlignage « marqueur », couleur, taille), résolution au choix, modifiable après coup ===== */
+(function(){
+  var box, docs = {}, ctx = null;
+  var $ = function(s){ return box.querySelector(s); };
+  function build(){
+    box = document.createElement('div'); box.id = 'txt-modal';
+    box.style.cssText = 'display:none;position:fixed;inset:0;z-index:1100;background:rgba(0,0,0,.55);align-items:center;justify-content:center;';
+    box.innerHTML = '<div style="background:var(--surf,#222);color:var(--text,#eee);border-radius:10px;padding:14px 16px;width:min(900px,96vw);max-height:95vh;overflow:auto;font-size:13px;">'
+      + '<div style="display:flex;justify-content:space-between;align-items:center;"><b>Текст в рамке</b><button id="tx-x" class="modal-close-x">×</button></div>'
+      + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0;">'
+      + '<button data-c="bold"><b>B</b></button><button data-c="italic"><i>I</i></button><button data-c="underline"><u>U</u></button>'
+      + ' Маркер <input type="color" id="tx-mk" value="#fff176"><button id="tx-mka">🖍 Выделить</button><button id="tx-mkn">Снять</button>'
+      + ' Цвет <input type="color" id="tx-fc" value="#222222"><button id="tx-fca">Применить</button>'
+      + ' Размер <select id="tx-sz"><option value="2">меньше</option><option value="3" selected>обычный</option><option value="5">крупнее</option><option value="6">большой</option><option value="7">огромный</option></select>'
+      + '<button data-c="justifyLeft">⟸</button><button data-c="justifyCenter">≡</button><button data-c="justifyRight">⟹</button></div>'
+      + '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">Шрифт <select id="tx-font"><option value="Arial, Helvetica, sans-serif">Arial</option><option value="Georgia, serif">Georgia</option><option value="\'Times New Roman\', serif">Times</option><option value="\'Courier New\', monospace">Courier</option><option value="\'Segoe UI\', Arial, sans-serif">Segoe UI</option></select>'
+      + ' Основной размер <input type="range" id="tx-fs" min="20" max="140" value="56" style="width:110px"> <b id="tx-fsv">56</b>'
+      + ' Разрешение (ширина) <select id="tx-w"><option>800</option><option>1200</option><option selected>1600</option><option>2400</option><option>3200</option><option>4800</option></select> px'
+      + ' Фон <input type="color" id="tx-bg" value="#ffffff"> <label><input type="checkbox" id="tx-tr"> прозрачный</label></div>'
+      + '<div id="tx-ed" contenteditable="true" style="background:#fff;color:#222;border:1px solid #999;min-height:200px;max-height:48vh;overflow:auto;padding:5%;line-height:1.35;outline:none;" spellcheck="false"></div>'
+      + '<div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end;"><button id="tx-dl">Скачать PNG</button><button id="tx-ok" class="primary">Вставить в рамку</button></div></div>';
+    document.body.appendChild(box);
+    var st = document.createElement('style'); st.textContent = 'font[size="2"]{font-size:.75em}font[size="5"]{font-size:1.5em}font[size="6"]{font-size:2em}font[size="7"]{font-size:2.8em}html[data-theme="dark"] #tx-ed{filter:invert(1)}'; document.head.appendChild(st);
+    $('#tx-x').onclick = close; box.addEventListener('mousedown', function(e){ if(e.target === box) close(); });
+    box.querySelectorAll('[data-c]').forEach(function(b){ b.onmousedown = function(e){ e.preventDefault(); }; b.onclick = function(){ cmd(b.dataset.c); }; });
+    ['#tx-mka','#tx-mkn','#tx-fca'].forEach(function(k){ $(k).onmousedown = function(e){ e.preventDefault(); }; });
+    $('#tx-mka').onclick = function(){ cmd('hiliteColor', $('#tx-mk').value); };
+    $('#tx-mkn').onclick = function(){ cmd('hiliteColor', 'transparent'); };
+    $('#tx-fca').onclick = function(){ cmd('foreColor', $('#tx-fc').value); };
+    $('#tx-sz').onchange = function(){ cmd('fontSize', this.value); };
+    $('#tx-font').onchange = $('#tx-fs').oninput = $('#tx-bg').oninput = $('#tx-tr').onchange = function(){ $('#tx-fsv').textContent = $('#tx-fs').value; look(); };
+    $('#tx-dl').onclick = function(){ out().then(function(b){ var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'texte.png'; a.click(); }); };
+    $('#tx-ok').onclick = commit;
+  }
+  function cmd(c, v){ $('#tx-ed').focus(); document.execCommand('styleWithCSS', false, true); document.execCommand(c, false, v || null); }
+  function look(){ var ed = $('#tx-ed'); ed.style.fontFamily = $('#tx-font').value; ed.style.fontSize = (+$('#tx-fs').value * (ed.clientWidth || 800) / 1000) + 'px'; ed.style.background = $('#tx-tr').checked ? 'repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/16px 16px' : $('#tx-bg').value; }
+  function settings(){ return { html:$('#tx-ed').innerHTML, font:$('#tx-font').value, fs:+$('#tx-fs').value, w:+$('#tx-w').value, bg:$('#tx-bg').value, tr:$('#tx-tr').checked }; }
+  function out(){
+    var s = settings(), W = s.w, px = s.fs * W / 1000, pad = Math.round(W * .05);
+    var css = 'width:' + (W - pad * 2) + 'px;padding:' + pad + 'px;box-sizing:content-box;line-height:1.35;font-family:' + s.font.replace(/"/g, "'") + ';font-size:' + px + 'px;color:#222;' + (s.tr ? '' : 'background:' + s.bg + ';');
+    var host = document.createElement('div'); host.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml'); host.style.cssText = css + 'position:fixed;left:-99999px;top:0;'; host.innerHTML = s.html + '<div style="clear:both"></div>'; document.body.appendChild(host);
+    var H = Math.max(40, host.offsetHeight); host.style.cssText = css; var xml = new XMLSerializer().serializeToString(host); host.remove();
+    var style = '<style xmlns="http://www.w3.org/1999/xhtml">font[size="2"]{font-size:.75em}font[size="5"]{font-size:1.5em}font[size="6"]{font-size:2em}font[size="7"]{font-size:2.8em}</style>';
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '"><foreignObject x="0" y="0" width="' + W + '" height="' + H + '">' + style + xml + '</foreignObject></svg>';
+    return new Promise(function(res, rej){ var im = new Image(); im.onload = function(){ var c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').drawImage(im, 0, 0); c.toBlob(function(b){ b ? res(b) : rej(); }, 'image/png'); }; im.onerror = rej; im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
+  }
+  async function commit(){
+    try{
+      var s = settings(), blob = await out(), f = new File([blob], 'texte-' + Date.now() + '.png', { type:'image/png' });
+      var r = await importFiles([f], null, null), nid = r.newIds[0] || r.matchedIds[0]; if(!nid) throw 0;
+      pushHistory(); stock = stock.filter(function(x){ return x !== nid; });
+      var row = rows[ctx.pair]; if(ctx.old){ rows.forEach(function(rw){ if(rw.type === 'photos') rw.slots.forEach(function(id, i){ if(id === ctx.old) rw.slots[i] = nid; }); }); }
+      else if(row && row.slots){ var prev = row.slots[ctx.slot]; row.slots[ctx.slot] = nid; if(prev) stock.push(prev); }
+      docs[draftKeyOf(photos[nid])] = s; close(); renderAll(); saveStructure();
+    }catch(e){ console.warn(e); toast("Не удалось создать картинку с текстом.", true); }
+  }
+  function open(pair, slot, oldId){
+    if(!box) build(); ctx = { pair:pair, slot:slot, old:oldId || null };
+    var d = oldId && photos[oldId] ? docs[draftKeyOf(photos[oldId])] : null;
+    box.style.display = 'flex'; $('#tx-ed').innerHTML = d ? d.html : '<p>Введите текст…</p>';
+    if(d){ $('#tx-font').value = d.font; $('#tx-fs').value = d.fs; $('#tx-w').value = d.w; $('#tx-bg').value = d.bg; $('#tx-tr').checked = d.tr; } $('#tx-fsv').textContent = $('#tx-fs').value;
+    look(); $('#tx-ed').focus();
+  }
+  function close(){ box.style.display = 'none'; }
+  window.__openTextEd = open;
+  window.__textDocOf = function(p){ try{ return docs[draftKeyOf(p)] || null; }catch(e){ return null; } };
+  window.__txt = { exp:function(){ return docs; }, imp:function(d){ Object.keys(d || {}).forEach(function(k){ docs[k] = d[k]; }); } };
+  window.__kh.push(function(e){ if(!(box && box.style.display === 'flex')) return false; if(e.key === 'Escape'){ close(); } return true; });
 })();
 </script>
 </body>
