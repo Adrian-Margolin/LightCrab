@@ -315,3 +315,8 @@ Un JPEG Fuji porte déjà le look de la simulation choisie dans le boîtier. App
 - **Dessin** : Ctrl+Z n'annule plus que le dessin (plus les étapes de recadrage ou d'autres modes) ; en thème sombre, les couleurs rapides s'affichent avec leur vraie couleur.
 - **Bac à photos (mode Maquette)** : il garde sa position de défilement quand on place, retire ou supprime une photo.
 - **Texte dans une case vide** : bouton **✎ Текст** dans chaque case vide. Éditeur : gras, italique, **souligné**, **surlignage façon marqueur** (couleur au choix), couleur du texte, taille, alignement, police, fond (ou transparent) et **résolution** de l'image (800 à 4800 px de large). « Вставить в рамку » place l'image dans la case ; le bouton **✎** de la case permet de **modifier le texte** ensuite. Les textes sont enregistrés dans le projet (rattachés à l'image).
+
+### Dessin : texte mot par mot (6 déc. 2026, correctif)
+- Outil **Texte** : chaque mot a son propre format. Un clic sur un mot le sélectionne (cadre cyan) ; **Gras, Italique, Souligné, Marqueur** (couleur au choix), **Entouré** et la couleur ne s'appliquent alors qu'à ce mot. Le champ **Mot** permet de corriger uniquement ce mot ; « Tous les mots » (ou aucun mot sélectionné) applique le réglage à tout le texte.
+- Le champ de texte accepte plusieurs lignes (Entrée). Un mot sélectionné + Suppr supprime ce mot ; sans mot sélectionné, Suppr supprime tout le texte. Le texte reste déplaçable par glisser, et est enregistré mot par mot dans le projet.
+- Éditeur de texte d'une case : sélectionner un mot (double-clic) puis B / I / U / Marqueur / couleur ne change que la sélection.
