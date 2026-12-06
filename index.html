@@ -692,6 +692,9 @@
   .pair-row.caption-row{ margin-top:-9px; margin-bottom:6px; }
   .pair-row.caption-row .text-row-card{ border-style:none; padding:0 10px; }
   /* ---------- Légendes (texte plus petit entre les rangées) ---------- */
+  .blank-row-card{ min-height:30px; border:1px dashed var(--line-strong); border-radius:6px; background:transparent; }
+  .blank-row-card .text-row-input{ display:none; }
+  .blank-row-label{ text-align:center; font-size:12px; color:var(--text-dim); padding:6px 0; }
   .text-row-input.caption{ font-size:13px; font-weight:400; font-style:italic; }
   .scroll-text-page.caption{ font-size:16px; font-weight:400; font-style:italic; }
 
@@ -1775,6 +1778,7 @@ body.m-land-small #histo-panel, body.m-land-small #edit-filmstrip-wrap{ display:
           <button id="btn-add-row">+ Ajouter une rangée de photos</button>
           <button id="btn-add-text">+ Ajouter un titre</button>
           <button id="btn-add-caption">+ Ajouter une légende</button>
+<button id="btn-add-blank">+ Ajouter un espace vide</button>
         </div>
       </div>
       <div id="zoom-controls">
@@ -2266,18 +2270,20 @@ DSCF0383.JPG"></textarea>
       </div>
     </div>
 
+    <div id="export-maxside-wrap" style="margin-top:12px;">
+      <label>Taille maximale des photos (côté long)</label>
+      <select id="export-maxside"><option value="1600">1600 px</option><option value="2000" selected>2000 px</option><option value="2560">2560 px</option><option value="3200">3200 px</option><option value="4000">4000 px</option><option value="0">Taille d'origine</option></select>
+    </div>
+
     <div id="export-thumbs-block">
-      <div class="export-thumbs-row">
-        <input type="checkbox" id="export-thumbs-enable" checked>
-        <span>Générer aussi des miniatures (copies en petite taille, même nom + <code>-mini</code>) — pratique pour une page vitrine où on clique pour agrandir</span>
-      </div>
-      <div id="export-thumbs-slider-wrap">
-        <input type="range" id="export-thumbs-slider" min="150" max="900" value="450">
-        <div class="export-quality-labels">
-          <span>Très petit</span>
-          <span id="export-thumbs-value">450 px</span>
-          <span>Grand</span>
-        </div>
+      <label>Intégration des images dans la page</label>
+      <div class="export-thumbs-row"><input type="radio" name="export-mode" id="export-mode-single" checked><span><strong>Une seule version, bonne qualité</strong> — chaque photo n'est intégrée qu'une fois : fichier plus léger, et un clic l'ouvre en grand (zoom possible).</span></div>
+      <div class="export-thumbs-row" style="margin-top:6px;"><input type="radio" name="export-mode" id="export-mode-preview"><span><strong>Aperçus + grandes images</strong> — la page s'ouvre vite avec des aperçus, la grande image s'affiche au clic (fichier plus lourd). Pour « Images seules », ajoute des copies <code>-mini</code>.</span></div>
+      <div id="export-thumbs-slider-wrap" class="disabled">
+        <input type="range" id="export-thumbs-slider" min="150" max="1600" value="900">
+        <div class="export-quality-labels"><span>Taille des aperçus</span><span id="export-thumbs-value">900 px</span><span>Grand</span></div>
+        <input type="range" id="export-thumbs-quality" min="50" max="100" value="85">
+        <div class="export-quality-labels"><span>Qualité des aperçus</span><span id="export-thumbs-quality-value">85%</span><span>Maximale</span></div>
       </div>
     </div>
 
@@ -8186,6 +8192,7 @@ function renderBoard(){
 
     if(row.type === 'text'){
       card.classList.add('text-row-card');
+      if(row.kind === 'blank'){ card.classList.add('blank-row-card'); const lab = document.createElement('div'); lab.className = 'blank-row-label'; lab.textContent = '\u2B1C Espace vide'; card.appendChild(lab); }
       const input = document.createElement('input');
       input.type = 'text';
       input.className = 'text-row-input' + (row.kind === 'caption' ? ' caption' : '');
@@ -8368,6 +8375,7 @@ function addTextRow(kind){
 }
 el('#btn-add-text').addEventListener('click', ()=> addTextRow('title'));
 el('#btn-add-caption').addEventListener('click', ()=> addTextRow('caption'));
+el('#btn-add-blank').addEventListener('click', ()=>{ pushHistory(); rows.push({ type:'text', kind:'blank', text:'' }); renderBoard(); saveStructure(); });
 
 /* ---------- Drag & drop interne ---------- */
 
@@ -8593,7 +8601,7 @@ function renderScroll(){
     stage.style.background = '#ffffff';
     const div = document.createElement('div');
     div.className = 'scroll-text-page' + (row.kind === 'caption' ? ' caption' : '');
-    div.textContent = row.text || (row.kind === 'caption' ? '(légende vide)' : '(titre vide)');
+    div.textContent = row.kind === 'blank' ? '' : row.text || (row.kind === 'caption' ? '(légende vide)' : '(titre vide)');
     stage.appendChild(div);
   } else {
     stage.style.background = pageBg;
@@ -9221,6 +9229,7 @@ els('.export-format-btn').forEach(btn=>{
     el('#export-quality-slider-wrap').style.display = isBackup ? 'none' : '';
     el('#export-thumbs-block').style.display = isBackup ? 'none' : '';
     document.querySelector('.export-quality-row').style.display = isBackup ? 'none' : '';
+    el('#export-maxside-wrap').style.display = isBackup ? 'none' : '';
   });
 });
 
@@ -9230,9 +9239,10 @@ el('#export-compress').addEventListener('change', e=>{
 el('#export-quality-slider').addEventListener('input', e=>{
   el('#export-quality-value').textContent = e.target.value + '%';
 });
-el('#export-thumbs-enable').addEventListener('change', e=>{
-  el('#export-thumbs-slider-wrap').classList.toggle('disabled', !e.target.checked);
-});
+els('input[name="export-mode"]').forEach(r=> r.addEventListener('change', ()=>{
+  el('#export-thumbs-slider-wrap').classList.toggle('disabled', !el('#export-mode-preview').checked);
+}));
+el('#export-thumbs-quality').addEventListener('input', e=>{ el('#export-thumbs-quality-value').textContent = e.target.value + '%'; });
 el('#export-thumbs-slider').addEventListener('input', e=>{
   el('#export-thumbs-value').textContent = e.target.value + ' px';
 });
@@ -9253,7 +9263,7 @@ function encodeForExport(file, compress, qualityPercent){
     img.onload = ()=>{
       const canvas = document.createElement('canvas');
       // Limite raisonnable même en "haute qualité" pour rester envoyable par email/chat
-      const MAX_SIDE = 2000;
+      const _ms = parseInt((el('#export-maxside') || {}).value, 10); const MAX_SIDE = isNaN(_ms) ? 2000 : (_ms === 0 ? 1e9 : _ms);
       const scale = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
       canvas.width = Math.round(img.naturalWidth * scale);
       canvas.height = Math.round(img.naturalHeight * scale);
@@ -9271,7 +9281,7 @@ function encodeForExport(file, compress, qualityPercent){
    être affichée sur une page vitrine — la version pleine résolution ne
    se charge qu'au clic. Qualité JPEG fixée à un niveau raisonnable pour
    des vignettes (elles sont petites, pas besoin d'une qualité élevée). */
-function makeThumbDataUrl(file, maxSide){
+function makeThumbDataUrl(file, maxSide, q){
   return new Promise((resolve)=>{
     const img = new Image();
     const objUrl = URL.createObjectURL(file);
@@ -9283,7 +9293,7 @@ function makeThumbDataUrl(file, maxSide){
       const ctx = canvas.getContext('2d');
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       URL.revokeObjectURL(objUrl);
-      resolve(canvas.toDataURL('image/jpeg', 0.8));
+      resolve(canvas.toDataURL('image/jpeg', q || 0.8));
     };
     img.onerror = ()=>{ URL.revokeObjectURL(objUrl); resolve(null); };
     img.src = objUrl;
@@ -9295,7 +9305,8 @@ el('#export-run').addEventListener('click', async ()=>{
   const title = el('#export-title').value.trim() || 'Maquette livre photo';
   const compress = el('#export-compress').checked;
   const quality = parseInt(el('#export-quality-slider').value, 10);
-  const thumbsEnabled = el('#export-thumbs-enable').checked;
+  const thumbsEnabled = el('#export-mode-preview').checked;
+  const thumbQ = parseInt(el('#export-thumbs-quality').value, 10) / 100;
   const thumbSize = parseInt(el('#export-thumbs-slider').value, 10);
 
   // IMPORTANT : la fenêtre pour le PDF doit s'ouvrir ICI, tout de suite,
@@ -9341,7 +9352,7 @@ el('#export-run').addEventListener('click', async ()=>{
       await ensureAspect(id);
       if(p.mq && p.mq.thumbUrl){ try{ const bl = await (await fetch(p.mq.thumbUrl)).blob(); xpMq[id] = await new Promise((res, rej)=>{ const fr = new FileReader(); fr.onload = ()=> res(fr.result); fr.onerror = rej; fr.readAsDataURL(bl); }); }catch(e){ console.warn('Version maquette non exportée', e); } }
       if(wantThumbs){
-        encodedThumbs[id] = await makeThumbDataUrl(dispFile(p), thumbSize);
+        encodedThumbs[id] = await makeThumbDataUrl(dispFile(p), thumbSize, thumbQ);
       }
     }
 
@@ -9378,6 +9389,7 @@ let xpMq = {};   // id -> dataURL de la « version maquette » (si la photo en a
 function buildExportPagesHtml(encoded, thumbs){
   return rows.map((row)=>{
     if(row.type === 'text'){
+      if(row.kind === 'blank') return `<div class="xp-blank"></div>`;
       return `<div class="xp-text-row${row.kind==='caption' ? ' xp-caption-row' : ''}">${escapeHtml(row.text || '')}</div>`;
     }
     const jus = justifyOn() && row.slots.length && row.slots.every(id=> id && encoded[id] && photos[id] && photos[id]._ar);
@@ -9409,7 +9421,7 @@ function buildExportPagesHtml(encoded, thumbs){
 
 function exportAsHtml(author, title, encoded, thumbs){
   const pagesHtml = buildExportPagesHtml(encoded, thumbs);
-  const wantLb = !!thumbs || Object.keys(xpMq).length > 0;
+  const wantLb = true;   // clic = grande image, même en version unique (zoomable)
   const lightboxBlock = wantLb ? `
 <div id="xp-lightbox"><img id="xp-lightbox-img" src="" alt="" draggable="false"></div>
 <script>
@@ -9419,9 +9431,9 @@ function exportAsHtml(author, title, encoded, thumbs){
   function apply(){ im.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + k + ')'; im.style.cursor = k > 1.01 ? 'grab' : 'zoom-out'; }
   function openLb(src){ im.src = src; k = 1; x = 0; y = 0; apply(); lb.style.display = 'flex'; document.documentElement.style.overflow = 'hidden'; document.body.style.overflow = 'hidden'; }
   function closeLb(){ lb.style.display = 'none'; im.src = ''; document.documentElement.style.overflow = ''; document.body.style.overflow = ''; }
-  document.querySelectorAll('.xp-clickable').forEach(function(img){
+  document.querySelectorAll('.xp-clickable, .xp-slot img').forEach(function(img){
     img.style.cursor = 'zoom-in';
-    img.addEventListener('click', function(){ openLb(img.getAttribute('data-full')); });
+    img.addEventListener('click', function(){ openLb(img.getAttribute('data-full') || img.src); });
   });
   lb.addEventListener('wheel', function(e){
     e.preventDefault();
@@ -9471,6 +9483,7 @@ function exportAsHtml(author, title, encoded, thumbs){
   .xp-text-row{ font-size:23px; font-weight:700; text-align:center; padding: 8px 10px 2px; }
   .xp-text-row.xp-caption-row{ font-size:14px; font-weight:400; font-style:italic; margin-top:-18px; padding-top:0; }
   .xp-just .xp-slot img{ width:100%; height:100%; object-fit:contain; }
+  .xp-blank{ height:34px; }
   footer{ text-align:center; color:#85858a; font-size:11px; padding: 10px 0 40px; }${lightboxCss}
 </style>
 </head>
@@ -9495,7 +9508,7 @@ ${lightboxBlock}
   a.click();
   a.remove();
   setTimeout(()=> URL.revokeObjectURL(url), 60000); // 60s : laisse largement le temps à une boîte 'Enregistrer sous' de se fermer avant de révoquer l'URL (5s était trop court et pouvait produire un fichier vide sur certains systèmes)
-  toast('Export HTML téléchargé' + (thumbs ? ' (avec miniatures cliquables)' : ''));
+  toast('Export HTML téléchargé (' + (blob.size/1048576).toFixed(1) + ' Mo)' + (thumbs ? ' — aperçus + grandes images' : ' — une seule version par photo'));
 }
 
 /* Génère le PDF via l'impression du navigateur : on ouvre le document dans
@@ -9546,6 +9559,7 @@ function exportAsPdf(author, title, encoded, orientation, printWindow){
   .xp-text-row{ font-size:20px; font-weight:700; text-align:center; padding: 6px 6px 2px; }
   .xp-text-row.xp-caption-row{ font-size:13px; font-weight:400; font-style:italic; }
   .xp-just .xp-slot img{ width:100%; height:100%; object-fit:contain; }
+  .xp-blank{ height:34px; }
   ${printCss}
 </style>
 </head>
@@ -21006,7 +21020,7 @@ function buildProjectFile(){
   return {
     type:'lightcrab-project', version:1, generator:APP_CREDIT, savedAt:new Date().toISOString(),
     structure:{ version:2, savedAt:Date.now(), photosMeta, stock, rows, photoOrder, pageBg, nextId },
-    applied, drafts:draftMemory, luts,
+    applied, drafts:draftMemory, luts, drawings:(window.__dessin ? window.__dessin.exp() : {}),
     diaporama:{ duration:SS.duration, fade:SS.fade, mode:SS.mode, includeText:SS.includeText, useFilter:SS.useFilter, loop:SS.loop, size:SS.size, musicLoop:SS.musicLoop, fadeOut:SS.fadeOut }
   };
 }
@@ -21126,6 +21140,7 @@ async function restoreProject(data, getFile, getEdited){
     }
     // retouches appliquées : on remet l'image retouchée enregistrée ; si elle manque, elle sera recalculée à partir de l'original
     const bake = { luts:{}, drafts:data.drafts || {}, applied:{}, diaporama:data.diaporama };
+    try{ if(data.drawings && window.__dessin) window.__dessin.imp(data.drawings); }catch(e){ console.warn(e); }
     for(const p of Object.values(photos)){
       const key = draftKeyOf(p), ap = (data.applied || {})[key];
       if(!ap || !ap.recipe) continue;
@@ -22137,6 +22152,177 @@ function lcLayoutMode(){
     v.style.display = 'block';
   });
   tabs.addEventListener('click', e=>{ const b = e.target.closest('button'); if(b && b !== btn) hideConv(); }, true);
+})();
+</script>
+<script>
+/* ===== Outil « Mots » : tableau de mots en colonnes aérées (façon Jeff Wall) → image PNG ajoutée aux photos ===== */
+(function(){
+  var W = 2400, M = 140, words = [], sel = -1, hit = [], box = null;
+  var st = { cols:4, size:44, gap:2.6, font:'Arial, "Helvetica Neue", sans-serif', bold:true, color:'#2b2118', bg:'#ece3d3' };
+  function build(){
+    box = document.createElement('div'); box.id = 'mots-modal';
+    box.style.cssText = 'display:none;position:fixed;inset:0;z-index:1100;background:rgba(0,0,0,.55);align-items:center;justify-content:center;';
+    box.innerHTML = '<div style="background:var(--surf,#222);color:var(--text,#eee);border-radius:10px;padding:16px 18px;width:min(980px,96vw);max-height:94vh;overflow:auto;font-size:13px;">'
+      + '<div style="display:flex;justify-content:space-between;align-items:center;"><h4 style="margin:0">Mots — tableau en colonnes</h4><button id="mots-x" class="modal-close-x">×</button></div>'
+      + '<div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;">'
+      + '<div style="flex:1 1 280px;min-width:240px;"><textarea id="mots-text" rows="9" style="width:100%;box-sizing:border-box;" placeholder="Colle tes mots : un par ligne, ou séparés par des virgules / espaces"></textarea>'
+      + '<label>Colonnes utilisées : <b id="mots-cv">4</b></label><input type="range" id="mots-cols" min="1" max="4" value="4" style="width:100%">'
+      + '<label>Taille des lettres : <b id="mots-sv">44</b></label><input type="range" id="mots-size" min="16" max="110" value="44" style="width:100%">'
+      + '<label>Espacement des lignes : <b id="mots-gv">2.6</b></label><input type="range" id="mots-gap" min="14" max="50" value="26" style="width:100%">'
+      + '<div style="margin:6px 0"><select id="mots-font"><option value=\'Arial, "Helvetica Neue", sans-serif\'>Arial / Helvetica</option><option value=\'"Segoe UI", Arial, sans-serif\'>Segoe UI</option><option value=\'Georgia, "Times New Roman", serif\'>Georgia (serif)</option><option value=\'"Courier New", monospace\'>Machine à écrire</option></select> '
+      + '<label><input type="checkbox" id="mots-bold" checked> Gras</label></div>'
+      + '<div style="margin:6px 0">Fond <input type="color" id="mots-bg" value="#ece3d3"> Couleur <input type="color" id="mots-col" value="#2b2118"> <button id="mots-all">Tous les mots</button> <button id="mots-wb">Gras du mot</button></div>'
+      + '<p id="mots-hint" style="color:var(--text-dim,#999);margin:4px 0">Clique un mot dans l\'aperçu pour le sélectionner : la couleur ne change que lui. « Tous les mots » reprend la sélection globale.</p></div>'
+      + '<div style="flex:2 1 460px;min-width:300px;"><canvas id="mots-cv2" style="width:100%;border:1px solid var(--line,#444);border-radius:4px;cursor:pointer"></canvas></div></div>'
+      + '<div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end;"><button id="mots-dl">Télécharger PNG</button><button id="mots-add" class="primary">Ajouter aux photos</button></div></div>';
+    document.body.appendChild(box);
+    var q = function(s){ return box.querySelector(s); };
+    q('#mots-x').onclick = close; box.addEventListener('mousedown', function(e){ if(e.target === box) close(); });
+    q('#mots-text').oninput = function(){ parse(); draw(); };
+    [['cols','cols','mots-cv',1],['size','size','mots-sv',1],['gap','gap','mots-gv',.1]].forEach(function(a){
+      q('#mots-'+a[0]).oninput = function(){ var v = +this.value * a[3]; st[a[1]] = v; q('#'+a[2]).textContent = a[3] === 1 ? v : v.toFixed(1); draw(); }; });
+    q('#mots-font').onchange = function(){ st.font = this.value; draw(); };
+    q('#mots-bold').onchange = function(){ st.bold = this.checked; words.forEach(function(w){ w.b = null; }); draw(); };
+    q('#mots-bg').oninput = function(){ st.bg = this.value; draw(); };
+    q('#mots-col').oninput = function(){ if(sel >= 0 && words[sel]) words[sel].c = this.value; else { st.color = this.value; words.forEach(function(w){ w.c = null; }); } draw(); };
+    q('#mots-all').onclick = function(){ sel = -1; draw(); };
+    q('#mots-wb').onclick = function(){ if(sel >= 0 && words[sel]){ var w = words[sel]; w.b = !(w.b === null ? st.bold : w.b); draw(); } };
+    q('#mots-cv2').onclick = function(e){
+      var r = this.getBoundingClientRect(), x = (e.clientX - r.left) * W / r.width, y = (e.clientY - r.top) * this.height / r.height; sel = -1;
+      for(var i = 0; i < hit.length; i++){ var h = hit[i]; if(x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h){ sel = h.i; q('#mots-col').value = words[sel].c || st.color; break; } }
+      draw(); };
+    q('#mots-dl').onclick = function(){ draw(true); q('#mots-cv2').toBlob(function(b){ var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'mots.png'; a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); }, 30000); draw(); }); };
+    q('#mots-add').onclick = function(){ draw(true); q('#mots-cv2').toBlob(function(b){ var f = new File([b], 'mots-' + Date.now() + '.png', { type:'image/png' }); close(); try{ importFiles([f], null); }catch(e){ toast("Impossible d'ajouter l'image.", true); } draw(); }); };
+  }
+  function parse(){
+    var t = box.querySelector('#mots-text').value.trim(), old = {}; words.forEach(function(w){ old[w.t] = w; });
+    var parts = /[\n,;]/.test(t) ? t.split(/[\n,;]+/) : t.split(/\s+/);
+    words = parts.map(function(s){ return s.trim(); }).filter(Boolean).map(function(s){ return old[s] || { t:s, c:null, b:null }; });
+    sel = -1;
+  }
+  function draw(clean){
+    var c = box.querySelector('#mots-cv2'), n = words.length, cols = Math.min(st.cols, Math.max(1, n)), per = Math.max(1, Math.ceil(n / cols));
+    var rowH = st.size * st.gap, H = Math.round(M * 2 + per * rowH), colW = (W - M * 2) / 4;
+    c.width = W; c.height = H; var g = c.getContext('2d'); g.fillStyle = st.bg; g.fillRect(0, 0, W, H); g.textBaseline = 'middle'; hit = [];
+    words.forEach(function(w, i){
+      var col = Math.floor(i / per), row = i % per, x = M + col * colW, y = M + row * rowH + rowH / 2, b = w.b === null ? st.bold : w.b;
+      g.font = (b ? 'bold ' : '') + st.size + 'px ' + st.font; g.fillStyle = w.c || st.color; g.fillText(w.t, x, y);
+      var tw = g.measureText(w.t).width; hit.push({ i:i, x:x, y:y - st.size, w:tw, h:st.size * 2 });
+      if(i === sel && !clean){ g.strokeStyle = '#e0457b'; g.lineWidth = 4; g.strokeRect(x - 10, y - st.size * .8, tw + 20, st.size * 1.6); }
+    });
+  }
+  function open(){ if(!box) build(); box.style.display = 'flex'; parse(); draw(); }
+  function close(){ box.style.display = 'none'; }
+  document.addEventListener('DOMContentLoaded', function(){
+    var m = document.getElementById('edit-more-menu'); if(!m) return;
+    var b = document.createElement('button'); b.id = 'edit-mots-btn'; b.className = 'ib'; b.setAttribute('data-fixed', '1'); b.setAttribute('data-ord', '905');
+    b.setAttribute('data-tip', 'Mots : tableau de mots en colonnes aérées, ajouté comme image'); b.style.cssText = 'width:auto;padding:0 10px;'; b.textContent = '𝐀𝐛 Mots';
+    b.onclick = function(){ m.classList.remove('open'); open(); }; m.appendChild(b);
+  });
+  document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && box && box.style.display === 'flex'){ e.stopPropagation(); close(); } }, true);
+})();
+</script>
+<script>
+/* ===== Outil « Dessin » : calques transparents au-dessus de la photo (non destructif), crayon, plume, pinceau, spray, gomme, pot de peinture, texte ===== */
+(function(){
+  var box, base, layers, act, texts = [], selT = -1, dragT = null, cache = {}, curId = null, tool = 'nib', size = 14, color = '#e0457b', undo = [], down = null, last = null, txt = null;
+  var $ = function(s){ return box.querySelector(s); };
+  function build(){
+    box = document.createElement('div'); box.id = 'dessin-modal';
+    box.style.cssText = 'display:none;position:fixed;inset:0;z-index:1100;background:rgba(0,0,0,.6);align-items:center;justify-content:center;';
+    var tools = [['pen','✏ Crayon'],['nib','🖋 Plume'],['brush','🖌 Pinceau'],['spray','💨 Spray'],['erase','🧽 Gomme'],['fill','🪣 Remplir'],['text','𝐓 Texte']];
+    box.innerHTML = '<div style="background:var(--surf,#222);color:var(--text,#eee);border-radius:10px;padding:12px 14px;width:min(1180px,98vw);max-height:96vh;overflow:auto;font-size:13px;">'
+      + '<div style="display:flex;justify-content:space-between;align-items:center;"><b>Dessin — les traits sont sur des calques, la photo n\'est jamais modifiée</b><button id="ds-x" class="modal-close-x">×</button></div>'
+      + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;align-items:center;">' + tools.map(function(t){ return '<button data-t="' + t[0] + '">' + t[1] + '</button>'; }).join('')
+      + ' Taille <input type="range" id="ds-size" min="1" max="120" value="14"> <b id="ds-sv">14</b> Couleur <input type="color" id="ds-col" value="#e0457b"> ' + ['#000000','#ffffff','#e0457b','#e53935','#fb8c00','#fdd835','#43a047','#1e88e5','#8e24aa'].map(function(c){ return '<span class="ds-sw" data-c="' + c + '" style="display:inline-block;width:18px;height:18px;background:' + c + ';border:1px solid #888;cursor:pointer"></span>'; }).join('')
+      + ' Opacité <input type="range" id="ds-op" min="5" max="100" value="100" style="width:80px"> <button id="ds-undo">↶ Annuler</button></div>'
+      + '<div id="ds-txt" style="display:none;gap:6px;flex-wrap:wrap;margin-bottom:8px;align-items:center;"><input id="ds-t" placeholder="Texte à placer (clique ensuite sur l\'image)" style="min-width:240px"> '
+      + '<label><input type="checkbox" id="ds-b"> Gras</label><label><input type="checkbox" id="ds-i"> Italique</label><label><input type="checkbox" id="ds-hl"> Surligné</label><label><input type="checkbox" id="ds-ol"> Entouré</label></div>'
+      + '<div style="display:flex;gap:12px;flex-wrap:wrap;"><div style="flex:1 1 640px;min-width:300px;position:relative;"><canvas id="ds-view" style="width:100%;touch-action:none;border:1px solid var(--line,#444);cursor:crosshair;background:#888"></canvas></div>'
+      + '<div style="flex:0 0 190px;"><b>Calques</b><div id="ds-layers" style="margin:6px 0"></div><button id="ds-add">+ Calque</button> <button id="ds-del">Supprimer</button>'
+      + '<p style="color:var(--text-dim,#999);font-size:12px">Plume : biseau étroit à la verticale ; l\'épaisseur suit la pression de la tablette. Gomme : n\'efface que le calque actif.</p></div></div>'
+      + '<div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end;"><button id="ds-dl">Télécharger PNG</button><button id="ds-save" class="primary">Ajouter aux photos</button></div></div>';
+    document.body.appendChild(box);
+    $('#ds-x').onclick = close; box.addEventListener('mousedown', function(e){ if(e.target === box) close(); });
+    box.querySelectorAll('[data-t]').forEach(function(b){ b.onclick = function(){ tool = b.dataset.t; $('#ds-txt').style.display = tool === 'text' ? 'flex' : 'none'; box.querySelectorAll('[data-t]').forEach(function(x){ x.style.outline = x === b ? '2px solid #e0457b' : ''; }); }; });
+    $('#ds-size').oninput = function(){ size = +this.value; $('#ds-sv').textContent = size; };
+    $('#ds-col').oninput = function(){ color = this.value; };
+    $('#ds-undo').onclick = function(){ var u = undo.pop(); if(u){ u.l.getContext('2d').putImageData(u.d, 0, 0); draw(); } };
+    $('#ds-add').onclick = function(){ newLayer(); };
+    $('#ds-del').onclick = function(){ if(layers.length > 1){ layers.splice(act, 1); act = Math.max(0, act - 1); listL(); draw(); } };
+    $('#ds-dl').onclick = function(){ flat().toBlob(function(b){ var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'dessin.png'; a.click(); }); };
+    $('#ds-save').onclick = function(){ flat().toBlob(function(b){ var f = new File([b], 'dessin-' + Date.now() + '.png', { type:'image/png' }); close(); try{ importFiles([f], null); }catch(e){ toast("Impossible d'ajouter l'image.", true); } }); };
+    ['#ds-t','#ds-b','#ds-i','#ds-hl','#ds-ol','#ds-size','#ds-col'].forEach(function(k){ $(k).addEventListener('input', upd); $(k).addEventListener('change', upd); });
+    box.querySelectorAll('.ds-sw').forEach(function(sw){ sw.onclick = function(){ $('#ds-col').value = sw.dataset.c; $('#ds-col').dispatchEvent(new Event('input')); }; });
+    var v = $('#ds-view'); v.addEventListener('pointerdown', pd); v.addEventListener('pointermove', pm); v.addEventListener('pointerup', pu); v.addEventListener('pointercancel', pu);
+  }
+  function newLayer(){ var c = document.createElement('canvas'); c.width = base.width; c.height = base.height; c.vis = true; layers.push(c); act = layers.length - 1; listL(); }
+  function listL(){ var d = $('#ds-layers'); d.innerHTML = ''; layers.slice().reverse().forEach(function(l, k){ var i = layers.length - 1 - k, r = document.createElement('div'); r.style.cssText = 'display:flex;gap:4px;padding:3px;cursor:pointer;' + (i === act ? 'background:rgba(224,69,123,.3)' : '');
+    var e = document.createElement('input'); e.type = 'checkbox'; e.checked = l.vis; e.onclick = function(ev){ ev.stopPropagation(); l.vis = e.checked; draw(); };
+    r.appendChild(e); r.appendChild(document.createTextNode('Calque ' + (i + 1))); r.onclick = function(){ act = i; listL(); }; d.appendChild(r); }); }
+  function draw(){ var v = $('#ds-view'), g = v.getContext('2d'); g.clearRect(0, 0, v.width, v.height); g.drawImage(base, 0, 0); layers.forEach(function(l){ if(l.vis) g.drawImage(l, 0, 0); }); texts.forEach(function(o, i){ drawText(g, o, i === selT); }); }
+  function flat(){ var c = document.createElement('canvas'); c.width = base.width; c.height = base.height; var g = c.getContext('2d'); g.drawImage(base, 0, 0); layers.forEach(function(l){ if(l.vis) g.drawImage(l, 0, 0); }); texts.forEach(function(o){ drawText(g, o, false); }); return c; }
+  function pos(e){ var v = $('#ds-view'), r = v.getBoundingClientRect(); return { x:(e.clientX - r.left) * v.width / r.width, y:(e.clientY - r.top) * v.height / r.height, p:(e.pressure && e.pointerType !== 'mouse') ? e.pressure : 0.6 }; }
+  function snap(){ var l = layers[act]; undo.push({ l:l, d:l.getContext('2d').getImageData(0, 0, l.width, l.height) }); if(undo.length > 25) undo.shift(); }
+  function stamp(g, x, y, p){
+    var op = +$('#ds-op').value / 100, s = size * (tool === 'pen' ? 1 : (0.35 + p * 1.1)); g.globalAlpha = op;
+    if(tool === 'erase'){ g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000'; g.beginPath(); g.arc(x, y, s / 2, 0, 7); g.fill(); g.globalCompositeOperation = 'source-over'; return; }
+    g.fillStyle = color;
+    if(tool === 'nib'){ g.save(); g.translate(x, y); g.rotate(-0.6); g.beginPath(); g.ellipse(0, 0, s / 2, s * 0.17, 0, 0, 7); g.fill(); g.restore(); }
+    else if(tool === 'spray'){ for(var k = 0; k < size * 1.2; k++){ var a = Math.random() * 6.283, r = Math.random() * size * 1.2; g.fillRect(x + Math.cos(a) * r, y + Math.sin(a) * r, 1.6, 1.6); } }
+    else if(tool === 'brush'){ var gr = g.createRadialGradient(x, y, 0, x, y, s / 2); gr.addColorStop(0, color); gr.addColorStop(1, color + '00'); g.fillStyle = gr; g.beginPath(); g.arc(x, y, s / 2, 0, 7); g.fill(); }
+    else { g.beginPath(); g.arc(x, y, s / 2, 0, 7); g.fill(); }
+    g.globalAlpha = 1;
+  }
+  function pd(e){
+    var q = pos(e), l = layers[act]; if(!l) return; this.setPointerCapture(e.pointerId);
+    if(tool === 'fill'){ snap(); fill(q.x | 0, q.y | 0); draw(); return; }
+    if(tool === 'text'){
+      var hi = -1; for(var k = texts.length - 1; k >= 0; k--){ var o = texts[k]; if(q.x >= o.bx && q.x <= o.bx + o.bw && q.y >= o.by && q.y <= o.by + o.bh){ hi = k; break; } }
+      if(hi >= 0){ selT = hi; dragT = { sx:q.x, sy:q.y, ox:texts[hi].x, oy:texts[hi].y }; var o2 = texts[hi]; $('#ds-t').value = o2.t; $('#ds-b').checked = o2.b; $('#ds-i').checked = o2.i; $('#ds-hl').checked = o2.hl; $('#ds-ol').checked = o2.ol; color = o2.color; $('#ds-col').value = o2.color; size = Math.round(o2.fs / 2); $('#ds-size').value = size; $('#ds-sv').textContent = size; }
+      else { var t = $('#ds-t').value; if(!t){ selT = -1; draw(); return; } texts.push({ t:t, x:q.x, y:q.y, color:color, fs:Math.max(10, size * 2), b:$('#ds-b').checked, i:$('#ds-i').checked, hl:$('#ds-hl').checked, ol:$('#ds-ol').checked, bx:0, by:0, bw:0, bh:0 }); selT = texts.length - 1; }
+      draw(); return; }
+    snap(); down = true; last = q; stamp(l.getContext('2d'), q.x, q.y, q.p); draw();
+  }
+  function pm(e){ if(dragT){ var q0 = pos(e), o = texts[selT]; o.x = dragT.ox + q0.x - dragT.sx; o.y = dragT.oy + q0.y - dragT.sy; draw(); return; } if(!down) return; var q = pos(e), g = layers[act].getContext('2d'), d = Math.hypot(q.x - last.x, q.y - last.y), st = Math.max(1, size / 5), n = Math.ceil(d / st);
+    for(var i = 1; i <= n; i++) stamp(g, last.x + (q.x - last.x) * i / n, last.y + (q.y - last.y) * i / n, last.p + (q.p - last.p) * i / n); last = q; draw(); }
+  function pu(){ down = null; dragT = null; }
+  function drawText(g, o, selected){ var fs = o.fs; g.font = (o.i ? 'italic ' : '') + (o.b ? 'bold ' : '') + fs + 'px Arial, sans-serif'; g.textBaseline = 'middle'; var w = g.measureText(o.t).width;
+    o.bx = o.x - 10; o.by = o.y - fs * .75; o.bw = w + 20; o.bh = fs * 1.5;
+    if(o.hl){ g.fillStyle = 'rgba(255,235,59,.55)'; g.fillRect(o.x - 6, o.y - fs * .6, w + 12, fs * 1.2); }
+    if(o.ol){ g.strokeStyle = o.color; g.lineWidth = Math.max(2, fs / 12); g.strokeRect(o.x - 8, o.y - fs * .7, w + 16, fs * 1.4); }
+    g.fillStyle = o.color; g.fillText(o.t, o.x, o.y);
+    if(selected){ g.save(); g.setLineDash([10, 8]); g.strokeStyle = '#00bcd4'; g.lineWidth = 3; g.strokeRect(o.bx, o.by, o.bw, o.bh); g.restore(); } }
+  function upd(){ if(tool !== 'text' || selT < 0 || !texts[selT]) return; var o = texts[selT]; if($('#ds-t').value) o.t = $('#ds-t').value; o.b = $('#ds-b').checked; o.i = $('#ds-i').checked; o.hl = $('#ds-hl').checked; o.ol = $('#ds-ol').checked; o.color = color; o.fs = Math.max(10, size * 2); draw(); }
+  function fill(x0, y0){
+    var W = base.width, H = base.height, f = flat().getContext('2d').getImageData(0, 0, W, H).data, l = layers[act], lg = l.getContext('2d'), out = lg.getImageData(0, 0, W, H), o = out.data;
+    var i0 = (y0 * W + x0) * 4, r0 = f[i0], g0 = f[i0 + 1], b0 = f[i0 + 2], tol = 40, seen = new Uint8Array(W * H), stack = [x0, y0], c = parseInt(color.slice(1), 16), R = c >> 16, G = (c >> 8) & 255, B = c & 255;
+    function ok(i){ return Math.abs(f[i] - r0) + Math.abs(f[i + 1] - g0) + Math.abs(f[i + 2] - b0) <= tol * 3 / 1.5; }
+    while(stack.length){ var y = stack.pop(), x = stack.pop(); if(x < 0 || y < 0 || x >= W || y >= H || seen[y * W + x]) continue; var i = (y * W + x) * 4; if(!ok(i)) continue; seen[y * W + x] = 1; o[i] = R; o[i + 1] = G; o[i + 2] = B; o[i + 3] = 255; stack.push(x + 1, y, x - 1, y, x, y + 1, x, y - 1); }
+    lg.putImageData(out, 0, 0); }
+  function open(){
+    var p = photos[editTargetId]; curId = p ? draftKeyOf(p) : null; if(!p){ toast("Ouvre d'abord une photo dans Retouche.", true); return; } if(!box) build();
+    var img = new Image(), u = URL.createObjectURL(dispFile(p));
+    img.onload = function(){ var s = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight)); base = document.createElement('canvas'); base.width = Math.round(img.naturalWidth * s); base.height = Math.round(img.naturalHeight * s); base.getContext('2d').drawImage(img, 0, 0, base.width, base.height); URL.revokeObjectURL(u);
+      var v = $('#ds-view'); v.width = base.width; v.height = base.height; selT = -1; var cc = cache[curId]; if(cc && cc.w === base.width && cc.h === base.height){ layers = cc.layers; texts = cc.texts; act = layers.length - 1; undo = []; listL(); } else { layers = []; texts = []; undo = []; newLayer(); } draw(); box.style.display = 'flex'; $('[data-t="nib"]').click(); };
+    img.onerror = function(){ toast("Impossible de charger la photo.", true); }; img.src = u;
+  }
+  function close(){ if(layers && base) cache[curId] = { layers:layers, texts:texts, w:base.width, h:base.height }; box.style.display = 'none'; try{ saveStructure(); }catch(e){} }
+  /* sauvegarde dans le projet : calques en PNG + textes, rattachés à la photo par sa clé d'identité */
+  window.__dessin = {
+    exp: function(){ var o = {}; Object.keys(cache).forEach(function(k){ var c = cache[k]; if(!c || !c.layers) return;
+      o[k] = { w:c.w, h:c.h, layers:c.layers.map(function(l){ return { vis:l.vis !== false, png:l.toDataURL('image/png') }; }), texts:c.texts.map(function(t){ return { t:t.t, x:t.x, y:t.y, color:t.color, fs:t.fs, b:t.b, i:t.i, hl:t.hl, ol:t.ol }; }) }; }); return o; },
+    imp: function(data){ Object.keys(data || {}).forEach(function(k){ var d = data[k]; if(!d || !d.layers) return;
+      Promise.all(d.layers.map(function(L){ return new Promise(function(res){ var c = document.createElement('canvas'); c.width = d.w; c.height = d.h; c.vis = L.vis; var im = new Image(); im.onload = function(){ c.getContext('2d').drawImage(im, 0, 0); res(c); }; im.onerror = function(){ res(c); }; im.src = L.png; }); }))
+        .then(function(ls){ cache[k] = { layers:ls, texts:(d.texts || []).map(function(t){ t.bx = t.by = t.bw = t.bh = 0; return t; }), w:d.w, h:d.h }; }); }); }
+  };
+  document.addEventListener('DOMContentLoaded', function(){
+    var m = document.getElementById('edit-more-menu'); if(!m) return;
+    var b = document.createElement('button'); b.id = 'edit-dessin-btn'; b.className = 'ib'; b.setAttribute('data-fixed', '1'); b.setAttribute('data-ord', '907');
+    b.setAttribute('data-tip', 'Dessin : crayon, plume, pinceau, spray, gomme, remplissage, texte (sur calques)'); b.style.cssText = 'width:auto;padding:0 10px;'; b.textContent = '✏ Dessin';
+    b.onclick = function(){ m.classList.remove('open'); open(); }; m.appendChild(b);
+  });
+  document.addEventListener('keydown', function(e){ if(box && box.style.display === 'flex'){ if(e.key === 'Escape'){ e.stopPropagation(); close(); } else if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z'){ e.stopPropagation(); e.preventDefault(); $('#ds-undo').click(); } else if((e.key === 'Delete' || e.key === 'Backspace') && selT >= 0 && document.activeElement && document.activeElement.tagName !== 'INPUT'){ e.stopPropagation(); e.preventDefault(); texts.splice(selT, 1); selT = -1; draw(); } } }, true);
 })();
 </script>
 </body>

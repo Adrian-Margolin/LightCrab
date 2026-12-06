@@ -1,7 +1,7 @@
 # LightCrab — manuel d'utilisation et fiche technique
 
 > Document destiné aux utilisateurs **et** aux assistants (IA) chargés de répondre à leurs questions.
-> État : 20 octobre 2026. Source de vérité du code : `LightCrab.html` (fichier unique). Langue source : français (interface FR / EN / UK).
+> État : 6 décembre 2026. Source de vérité du code : `LightCrab.html` (fichier unique). Langue source : français (interface FR / EN / UK).
 > Les durées ci-dessous sont des **mesures réalisées dans un bac à sable** (Chromium sans tête, essentiellement 1 cœur de calcul). Sur un ordinateur récent à plusieurs cœurs, c'est en général **plus rapide** ; sur un téléphone ou un vieux portable, plus lent.
 
 ## 1. Qu'est-ce que LightCrab ?
@@ -287,3 +287,26 @@ Un JPEG Fuji porte déjà le look de la simulation choisie dans le boîtier. App
 - **Case « 🪄 Neutraliser le look du boîtier »** dans l'onglet Presets (visible pour les JPEG Fuji concernés) : décocher pour annuler, cocher pour neutraliser sans preset. « Voir plus » explique le principe et les limites.
 - **Limites** : approximation (écart de couleur d'environ 2 à 3, à peine visible côte à côte) ; les hautes lumières brûlées et les ombres bouchées ne reviennent pas ; réglages de tons ou de plage dynamique décalés dans le boîtier = moins précis ; noir et blanc (Acros, Monochrome, Sépia) impossible, la couleur n'existant plus. Ne concerne que les JPEG Fuji, pas les RAW ni les autres marques.
 
+## Mises à jour du 6 déc. 2026 : export, espace vide, Mots, Dessin
+
+### Export HTML / PDF : une seule version ou aperçus
+- Dans « Exporter la maquette », le bloc **Intégration des images dans la page** propose deux modes :
+  - **Une seule version, bonne qualité** (par défaut) : chaque photo n'est intégrée qu'une fois, le fichier est donc plus léger qu'avec aperçus + grandes images. Un clic ouvre la photo en grand (zoom à la molette, déplacement).
+  - **Aperçus + grandes images** : la page s'ouvre vite avec des aperçus, la grande image s'affiche au clic. Taille des aperçus jusqu'à 1600 px et **qualité des aperçus** réglable de 50 à 100 %. Pour « Images seules », ajoute des copies `-mini`.
+- **Taille maximale des photos (côté long)** : 1600, 2000, 2560, 3200, 4000 px ou taille d'origine (avant : 2000 px fixe). Le curseur de qualité JPEG reste disponible.
+- Après l'export HTML, un message indique le **poids du fichier** en Mo.
+
+### Bloc « Espace vide »
+- Bouton **+ Ajouter un espace vide** à côté de « Ajouter une légende » : insère une ligne vide entre images ou légendes. Visible en pointillés dans la maquette, invisible (hauteur fixe) à l'export HTML/PDF, enregistré dans le projet.
+
+### Outil « Mots » (Retouche ▸ ⋯ ▸ **𝐀𝐛 Mots**)
+- Tableau de mots en colonnes aérées (façon Jeff Wall). On colle une liste (un mot par ligne, ou séparés par virgules/espaces).
+- Grille de 4 colonnes ; le curseur **Colonnes utilisées** (1 à 4) règle la largeur du bloc. Curseurs de taille des lettres et d'espacement des lignes.
+- Couleur de fond et couleur des mots ; clic sur un mot de l'aperçu pour changer sa couleur ou son gras seul ; « Tous les mots » revient au réglage global. Polices : Arial/Helvetica, Segoe UI, Georgia, machine à écrire (cyrillique pris en charge).
+- **Ajouter aux photos** crée un PNG de 2400 px de large ; **Télécharger PNG** l'enregistre.
+
+### Outil « Dessin » (Retouche ▸ ⋯ ▸ **✏ Dessin**)
+- Dessin non destructif sur **calques transparents** au-dessus de la photo (ajout, suppression, afficher/masquer). Ctrl+Z annule (25 actions).
+- Outils : crayon, **plume** (biseau étroit à la verticale, épaisseur sensible à la pression de la tablette), pinceau doux, spray, gomme (calque actif), pot de peinture, texte. Taille, couleur (+ 9 couleurs rapides) et opacité.
+- **Texte** : gras, italique, surligné, entouré ; reste **déplaçable et modifiable** après la pose (clic pour sélectionner, glisser pour déplacer, Suppr pour retirer).
+- Les calques et textes sont **enregistrés dans le projet** (rattachés à la photo) ; **Ajouter aux photos** / **Télécharger PNG** produisent l'image aplatie. Résolution de travail : 2400 px maximum.
