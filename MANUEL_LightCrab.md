@@ -320,3 +320,14 @@ Un JPEG Fuji porte déjà le look de la simulation choisie dans le boîtier. App
 - Outil **Texte** : chaque mot a son propre format. Un clic sur un mot le sélectionne (cadre cyan) ; **Gras, Italique, Souligné, Marqueur** (couleur au choix), **Entouré** et la couleur ne s'appliquent alors qu'à ce mot. Le champ **Mot** permet de corriger uniquement ce mot ; « Tous les mots » (ou aucun mot sélectionné) applique le réglage à tout le texte.
 - Le champ de texte accepte plusieurs lignes (Entrée). Un mot sélectionné + Suppr supprime ce mot ; sans mot sélectionné, Suppr supprime tout le texte. Le texte reste déplaçable par glisser, et est enregistré mot par mot dans le projet.
 - Éditeur de texte d'une case : sélectionner un mot (double-clic) puis B / I / U / Marqueur / couleur ne change que la sélection.
+
+### Barre d'outils, Texte et Dessin améliorés (6 déc. 2026, correctif)
+- La barre d'outils de Retouche reste **horizontale** sur tous les écrans (plus de colonne verticale sur grand écran). Les boutons qui ne tiennent pas passent dans « ⋯ ».
+- Nouveaux boutons en icônes : **🅰️ Texte**, **🔠 Mots**, **🖌️ Dessin**.
+- **🅰️ Texte** (nouvel éditeur) : police (12), taille, interligne, espacement des lettres, **colonnes (1–4)**, MAJUSCULES, ombre, gras / italique / souligné / barré, **marqueur** (🖍 + couleur, sur la sélection), couleur et taille de la sélection, alignement (gauche, centre, droite, justifié), liste à puces, fond ou transparent, résolution 800–4800 px. Depuis la barre : l'image est ajoutée aux photos. Depuis **🅰️ Texte** dans une case vide de la maquette : même éditeur, l'image est placée exactement dans cette case ; le bouton ✎ de la case permet de modifier le texte ensuite.
+- **Dessin** : boutons en icônes avec info-bulle ; nouveaux outils **ligne, rectangle, ellipse** (option « Forme pleine »), **pipette** ; réglage de **dureté** du pinceau ; un **cercle suit le pointeur** à la taille réelle de l'outil (ovale incliné pour la plume, plus large pour le spray).
+
+### Images de texte modifiables (6 déc. 2026)
+- Toute image créée avec **🅰️ Texte** garde son texte et ses réglages dans le projet. Un bouton **✎** apparaît sur sa vignette (bac à photos) et sur sa case (maquette) ; dans Retouche, le bouton **🅰️** de la barre rouvre le texte de l'image affichée.
+- Valider remplace l'ancienne image par un nouveau PNG **à la même place** (bac, cases, ordre) en conservant note et étiquettes.
+- À la réouverture d'un projet, les images de texte absentes sont **recréées automatiquement** à partir du texte enregistré (même nom de fichier), puis remises dans les cases.
