@@ -256,10 +256,11 @@
   .text-row-input:hover{ border-bottom-color:var(--line); }
   .text-row-input:focus{ outline:none; border-bottom-color:var(--accent); background:var(--surf2); }
   .text-row-input::placeholder{ color:var(--line-strong); font-weight:400; }
+  textarea.text-row-input{ resize:none; overflow:hidden; display:block; line-height:1.35; white-space:pre-wrap; box-sizing:border-box; min-height:2.3em; }
 
   .scroll-text-page{
     margin:auto; font-size:30px; font-weight:700; text-align:center;
-    padding:40px; color:var(--text); word-break:break-word;
+    padding:40px; color:var(--text); word-break:break-word; white-space:pre-wrap;
   }
 
   /* Fond blanc uni derrière les photos dans l'onglet Défilement, pour
@@ -697,6 +698,12 @@
   .blank-row-label{ text-align:center; font-size:12px; color:var(--text-dim); padding:6px 0; }
   .text-row-input.caption{ font-size:13px; font-weight:400; font-style:italic; }
   .scroll-text-page.caption{ font-size:16px; font-weight:400; font-style:italic; }
+  /* Visionnage : la légende reste sous la photo, sur le même écran */
+  #scroll-stage.has-caption{ flex-direction:column; }
+  #scroll-stage .scroll-photos{ flex:1 1 0; min-height:0; width:100%; display:flex; }
+  #scroll-stage .scroll-caption{ flex:none; width:100%; box-sizing:border-box; padding:10px 6% 14px; text-align:center; font-size:clamp(14px,1.9vw,22px); font-style:italic; line-height:1.4; white-space:pre-wrap; word-break:break-word; max-height:32%; overflow:auto; }
+  #scroll-stage .scroll-caption + .scroll-caption{ padding-top:0; }
+  body.immersive-scroll #scroll-stage .scroll-caption:last-child{ padding-bottom:60px; }
 
   /* ---------- Menu déroulant "Ajouter des photos" ---------- */
   #add-photos-wrap{ position:relative; }
@@ -7549,7 +7556,7 @@ function buildPlanHtmlString(plan, withPhotos){
   .plan-cell{ background:#fff; border-radius:6px; padding:8px; box-shadow:0 1px 4px rgba(0,0,0,.12); font-size:12px; text-align:center; min-width:90px; word-break:break-all; }
   .plan-cell img{ max-width:140px; max-height:140px; display:block; margin:0 auto 4px; border-radius:4px; object-fit:cover; }
   .plan-empty{ color:#999; font-style:italic; }
-  .plan-text{ font-size:15px; font-weight:600; text-align:center; margin:18px 0 4px; }
+  .plan-text{ font-size:15px; font-weight:600; text-align:center; margin:18px 0 4px; white-space:pre-wrap; }
   code{ background:#eee; padding:2px 6px; border-radius:4px; }
 </style></head>
 <body>
@@ -8199,20 +8206,23 @@ function renderBoard(){
     if(row.type === 'text'){
       card.classList.add('text-row-card');
       if(row.kind === 'blank'){ card.classList.add('blank-row-card'); const lab = document.createElement('div'); lab.className = 'blank-row-label'; lab.textContent = '\u2B1C Espace vide'; card.appendChild(lab); }
-      const input = document.createElement('input');
-      input.type = 'text';
+      const input = document.createElement('textarea');   // plusieurs lignes : Entrée et Maj+Entrée font un retour à la ligne
+      input.rows = 1;
       input.className = 'text-row-input' + (row.kind === 'caption' ? ' caption' : '');
       input.placeholder = row.kind === 'caption' ? 'Légende…' : 'Titre…';
       input.value = row.text || '';
+      const fitInput = ()=>{ input.style.height = 'auto'; input.style.height = (input.scrollHeight + input.offsetHeight - input.clientHeight) + 'px'; };
       let historyPushedForThisEdit = false;
-      input.addEventListener('focus', ()=>{ historyPushedForThisEdit = false; });
+      input.addEventListener('focus', ()=>{ historyPushedForThisEdit = false; fitInput(); });
       input.addEventListener('input', ()=>{
         if(!historyPushedForThisEdit){ pushHistory(); historyPushedForThisEdit = true; }
         row.text = input.value;
+        fitInput();
         saveStructure();
         refreshNamesIfOpen();
       });
       card.appendChild(input);
+      requestAnimationFrame(fitInput);
     } else {
       card.style.background = pageBg;
       row.slots.forEach((id, slotIdx)=>{
@@ -8541,7 +8551,7 @@ function renderNames(){
   }
   let rowsHtml = rows.map((row, idx)=>{
     if(row.type === 'text'){
-      return `<tr><td class="idx">${idx+1}</td><td><em>${row.text ? escapeHtml(row.text) : '<span class="empty-cell">— titre vide —</span>'}</em></td></tr>`;
+      return `<tr><td class="idx">${idx+1}</td><td><em style="white-space:pre-wrap">${row.text ? escapeHtml(row.text) : '<span class="empty-cell">— titre vide —</span>'}</em></td></tr>`;
     }
     const names = row.slots.map(id => id && photos[id] ? escapeHtml(photos[id].name) : '<span class="empty-cell">— vide —</span>').join('<br>');
     return `<tr><td class="idx">${idx+1}</td><td>${names}</td></tr>`;
@@ -8583,6 +8593,22 @@ function scrollRows(){
   const ids = getOrderedPhotoIds().filter(id=> photos[id]);
   return ids.length ? ids.map(id=> ({ type:'photos', slots:[id], virtual:true })) : rows;
 }
+/* Visionnage : une légende qui suit une rangée de photos s'affiche SOUS ces photos, sur le même écran.
+   (Un titre, ou une légende sans photo avant elle, reste une page à part.) */
+function scrollPages(){
+  const R = scrollRows(), pages = [];
+  R.forEach((r, i)=>{
+    const last = pages[pages.length - 1];
+    if(r.type === 'text' && r.kind === 'caption' && last && R[last.i].type === 'photos'){ last.caps.push(r); return; }
+    pages.push({ i, row:r, caps:[] });
+  });
+  return { R, pages };
+}
+function scrollCapColor(bg){
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(bg || '').trim()); if(!m) return '#222';
+  const n = parseInt(m[1], 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return (0.299*r + 0.587*g + 0.114*b) > 150 ? '#222' : '#eee';
+}
 /* Le Viewer affiche l'image en haute définition (et non la miniature) pour remplir tout l'écran. */
 function viewerSrc(p){
   try{
@@ -8594,16 +8620,17 @@ function viewerSrc(p){
 function renderScroll(){
   const stage = el('#scroll-stage');
   stage.innerHTML = '';
-  stage.classList.remove('text-page');
-  const R = scrollRows();
-  if(!R.length){
+  stage.classList.remove('text-page', 'has-caption');
+  const { pages } = scrollPages();
+  if(!pages.length){
     stage.style.background = pageBg;
     stage.innerHTML = '<div style="margin:auto;color:var(--text-dim);">Aucune rangée à afficher</div>';
     el('#scroll-pagenum').textContent = '0 / 0';
     return;
   }
-  scrollPos = Math.max(0, Math.min(scrollPos, R.length-1));
-  const row = R[scrollPos];
+  scrollPos = Math.max(0, Math.min(scrollPos, pages.length-1));
+  const pg = pages[scrollPos], row = pg.row, rowIdx = pg.i;
+  const capTexts = pg.caps.map(c=> String(c.text || '')).filter(t=> t.trim());
 
   if(row.type === 'text'){
     stage.style.background = '#ffffff';
@@ -8613,6 +8640,8 @@ function renderScroll(){
     stage.appendChild(div);
   } else {
     stage.style.background = pageBg;
+    let holder = stage;
+    if(capTexts.length){ holder = document.createElement('div'); holder.className = 'scroll-photos'; stage.appendChild(holder); stage.classList.add('has-caption'); }
     row.slots.forEach((id, slotIdx)=>{
       const slot = document.createElement('div');
       slot.className = 'page-slot';
@@ -8641,23 +8670,27 @@ function renderScroll(){
           });
           im.addEventListener('dblclick', e=>{ e.preventDefault(); });
         }
-        if(row.virtual){ slot.querySelector('.clear-btn').remove(); stage.appendChild(slot); return; }
+        if(row.virtual){ slot.querySelector('.clear-btn').remove(); holder.appendChild(slot); return; }
         slot.querySelector('.clear-btn').addEventListener('click', (e)=>{
           e.stopPropagation();
           pushHistory();
           row.slots[slotIdx] = null;
           renderScroll(); renderBoard(); refreshNamesIfOpen(); saveStructure();
         });
-        makeSlotDraggableSource(slot, id, 'pair', {pair: scrollPos, slot: slotIdx});
-        attachContextMenu(slot, id, 'pair', {pair: scrollPos, slot: slotIdx});
+        makeSlotDraggableSource(slot, id, 'pair', {pair: rowIdx, slot: slotIdx});
+        attachContextMenu(slot, id, 'pair', {pair: rowIdx, slot: slotIdx});
       } else {
         slot.innerHTML = `<span class="empty-hint">glisser une photo ici</span>`;
       }
-      attachSlotDropTarget(slot, scrollPos, slotIdx);
-      stage.appendChild(slot);
+      attachSlotDropTarget(slot, rowIdx, slotIdx);
+      holder.appendChild(slot);
     });
+    if(capTexts.length){
+      const capColor = scrollCapColor(pageBg);
+      capTexts.forEach(t=>{ const d = document.createElement('div'); d.className = 'scroll-caption'; d.style.color = capColor; d.textContent = t; stage.appendChild(d); });
+    }
   }
-  el('#scroll-pagenum').textContent = (scrollPos+1) + ' / ' + R.length;
+  el('#scroll-pagenum').textContent = (scrollPos+1) + ' / ' + pages.length;
 }
 el('#scroll-src').value = scrollSrc;
 el('#scroll-src').addEventListener('change', e=>{ scrollSrc = e.target.value; try{ localStorage.setItem('lightcrab-scroll-src', scrollSrc); }catch(err){} scrollPos = 0; renderScroll(); });
@@ -9488,7 +9521,7 @@ function exportAsHtml(author, title, encoded, thumbs){
   .xp-slot{ flex:1; min-height:220px; display:flex; align-items:center; justify-content:center; overflow:hidden; }
   .xp-slot img{ max-width:100%; max-height:100%; width:auto; height:auto; display:block; }
   .xp-empty{ background: repeating-conic-gradient(#f2f2f3 0% 25%, #ffffff 0% 50%) 50% / 14px 14px; min-height:220px; }
-  .xp-text-row{ font-size:23px; font-weight:700; text-align:center; padding: 8px 10px 2px; }
+  .xp-text-row{ font-size:23px; font-weight:700; text-align:center; padding: 8px 10px 2px; white-space:pre-wrap; }
   .xp-text-row.xp-caption-row{ font-size:14px; font-weight:400; font-style:italic; margin-top:-18px; padding-top:0; }
   .xp-just .xp-slot img{ width:100%; height:100%; object-fit:contain; }
   .xp-blank{ height:34px; }
@@ -9564,7 +9597,7 @@ function exportAsPdf(author, title, encoded, orientation, printWindow){
   .xp-slot{ flex:1; min-height:180px; display:flex; align-items:center; justify-content:center; overflow:hidden; }
   .xp-slot img{ max-width:100%; max-height:100%; width:auto; height:auto; display:block; }
   .xp-empty{ background:#ffffff; min-height:180px; }
-  .xp-text-row{ font-size:20px; font-weight:700; text-align:center; padding: 6px 6px 2px; }
+  .xp-text-row{ font-size:20px; font-weight:700; text-align:center; padding: 6px 6px 2px; white-space:pre-wrap; }
   .xp-text-row.xp-caption-row{ font-size:13px; font-weight:400; font-style:italic; }
   .xp-just .xp-slot img{ width:100%; height:100%; object-fit:contain; }
   .xp-blank{ height:34px; }
@@ -22229,7 +22262,7 @@ function lcLayoutMode(){
 <script>
 /* ===== Outil « Dessin » : calques transparents au-dessus de la photo (non destructif), crayon, plume, pinceau, spray, gomme, pot de peinture, texte ===== */
 (function(){
-  var box, base, layers, act, texts = [], selT = -1, selW = -1, shp = null, dragT = null, cache = {}, curId = null, tool = 'nib', size = 14, color = '#e0457b', undo = [], down = null, last = null, txt = null;
+  var box, base, layers, act, texts = [], selT = -1, selW = -1, shp = null, dragT = null, cache = {}, curId = null, tool = 'nib', size = 14, color = '#e0457b', undo = [], redo = [], down = null, last = null, txt = null, Z = { k:1, x:0, y:0 }, pan = null, spaceDown = false, typingSnap = false;
   var $ = function(s){ return box.querySelector(s); };
   function build(){
     box = document.createElement('div'); box.id = 'dessin-modal';
@@ -22239,18 +22272,22 @@ function lcLayoutMode(){
       + '<div style="display:flex;justify-content:space-between;align-items:center;"><b>Dessin — les traits sont sur des calques, la photo n\'est jamais modifiée</b><button id="ds-x" class="modal-close-x">×</button></div>'
       + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;align-items:center;">' + tools.map(function(t){ return '<button data-t="' + t[0] + '" title="' + t[2] + '" style="width:38px;height:38px;font-size:19px;padding:0;line-height:1">' + t[1] + '</button>'; }).join('')
       + ' Taille <input type="range" id="ds-size" min="1" max="120" value="14"> <b id="ds-sv">14</b> Couleur <input type="color" id="ds-col" value="#e0457b"> ' + ['#000000','#ffffff','#e0457b','#e53935','#fb8c00','#fdd835','#43a047','#1e88e5','#8e24aa'].map(function(c){ return '<span class="ds-sw" data-c="' + c + '" style="display:inline-block;width:18px;height:18px;background:' + c + ';border:1px solid #888;cursor:pointer"></span>'; }).join('')
-      + ' Opacité <input type="range" id="ds-op" min="5" max="100" value="100" style="width:80px"> Dureté <input type="range" id="ds-hd" min="0" max="100" value="60" style="width:80px"> <label><input type="checkbox" id="ds-fs"> Forme pleine</label> <button id="ds-undo">↶ Annuler</button></div>'
-      + '<div id="ds-txt" style="display:none;gap:6px;flex-wrap:wrap;margin-bottom:8px;align-items:center;"><textarea id="ds-t" rows="2" placeholder="Texte (Entrée = nouvelle ligne), puis clic sur limage" style="min-width:250px"></textarea> Mot : <input id="ds-w" placeholder="clique un mot" style="width:120px"> <label><input type="checkbox" id="ds-b"> Gras</label><label><input type="checkbox" id="ds-i"> Italique</label><label><input type="checkbox" id="ds-u"> Souligné</label><label><input type="checkbox" id="ds-hl"> Marqueur</label><input type="color" id="ds-mk" value="#fff176"><label><input type="checkbox" id="ds-ol"> Entouré</label><button id="ds-allw">Tous les mots</button><span style="color:var(--text-dim,#999);font-size:12px">Clic sur un mot : format et correction seulement pour lui.</span></div>'
-      + '<div style="display:flex;gap:12px;flex-wrap:wrap;"><div style="flex:1 1 640px;min-width:300px;position:relative;"><canvas id="ds-view" style="width:100%;touch-action:none;border:1px solid var(--line,#444);cursor:crosshair;background:#888"></canvas><div id="ds-cur" style="position:absolute;pointer-events:none;display:none;border:1.5px solid #fff;outline:1px solid #000;box-sizing:border-box;border-radius:50%"></div></div>'
+      + ' Opacité <input type="range" id="ds-op" min="5" max="100" value="100" style="width:80px"> Dureté <input type="range" id="ds-hd" min="0" max="100" value="60" style="width:80px"> <label><input type="checkbox" id="ds-fs"> Forme pleine</label> <button id="ds-undo" title="Annuler (Ctrl+Z)">↶ Annuler</button> <button id="ds-redo" title="Rétablir (Ctrl+Maj+Z ou Ctrl+Y)">↷ Rétablir</button> <span style="margin-left:8px">Zoom</span> <button id="ds-zo" title="Zoom arrière" style="width:30px">−</button><b id="ds-zv" style="min-width:44px;text-align:center;display:inline-block">100%</b><button id="ds-zi" title="Zoom avant" style="width:30px">+</button><button id="ds-zf" title="Vue entière" style="width:30px">⤢</button></div>'
+      + '<div id="ds-txt" style="display:none;gap:6px;flex-wrap:wrap;margin-bottom:8px;align-items:center;"><textarea id="ds-t" rows="2" placeholder="Texte (Entrée = nouvelle ligne), puis clic sur l’image. Double-clic sur un texte : le modifier." style="min-width:300px"></textarea> Mot : <input id="ds-w" placeholder="clique un mot" style="width:120px"> <label><input type="checkbox" id="ds-b"> Gras</label><label><input type="checkbox" id="ds-i"> Italique</label><label><input type="checkbox" id="ds-u"> Souligné</label><label><input type="checkbox" id="ds-hl"> Marqueur</label><input type="color" id="ds-mk" value="#fff176"><label><input type="checkbox" id="ds-ol"> Entouré</label><button id="ds-allw">Tous les mots</button><button id="ds-delt" title="Supprimer le texte sélectionné">🗑 Supprimer le texte</button><span style="color:var(--text-dim,#999);font-size:12px">Clic sur un mot : format et correction seulement pour lui.</span></div>'
+      + '<div style="display:flex;gap:12px;flex-wrap:wrap;"><div style="flex:1 1 640px;min-width:300px;"><div id="ds-vp" style="position:relative;overflow:hidden;border:1px solid var(--line,#444);background:#888;"><canvas id="ds-view" style="display:block;width:100%;touch-action:none;cursor:crosshair;transform-origin:0 0;"></canvas><div id="ds-cur" style="position:absolute;pointer-events:none;display:none;border:1.5px solid #fff;outline:1px solid #000;box-sizing:border-box;border-radius:50%"></div></div></div>'
       + '<div style="flex:0 0 190px;"><b>Calques</b><div id="ds-layers" style="margin:6px 0"></div><button id="ds-add">+ Calque</button> <button id="ds-del">Supprimer</button>'
-      + '<p style="color:var(--text-dim,#999);font-size:12px">Plume : biseau étroit à la verticale ; l\'épaisseur suit la pression de la tablette. Gomme : n\'efface que le calque actif.</p></div></div>'
+      + '<p style="color:var(--text-dim,#999);font-size:12px">Plume : biseau étroit à la verticale ; l\'épaisseur suit la pression de la tablette. Gomme : n\'efface que le calque actif.<br>Molette : zoom sur la zone · Espace + glisser (ou clic droit / molette enfoncée) : déplacer la vue.</p></div></div>'
       + '<div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end;"><button id="ds-dl">Télécharger PNG</button><button id="ds-save" class="primary">Ajouter aux photos</button></div></div>';
     document.body.appendChild(box);
     $('#ds-x').onclick = close; box.addEventListener('mousedown', function(e){ if(e.target === box) close(); });
     box.querySelectorAll('[data-t]').forEach(function(b){ b.onclick = function(){ tool = b.dataset.t; $('#ds-txt').style.display = tool === 'text' ? 'flex' : 'none'; box.querySelectorAll('[data-t]').forEach(function(x){ x.style.outline = x === b ? '2px solid #e0457b' : ''; }); }; });
     $('#ds-size').oninput = function(){ size = +this.value; $('#ds-sv').textContent = size; };
     $('#ds-col').oninput = function(){ color = this.value; };
-    $('#ds-undo').onclick = function(){ var u = undo.pop(); if(u){ u.l.getContext('2d').putImageData(u.d, 0, 0); draw(); } };
+    $('#ds-undo').onclick = doUndo; $('#ds-redo').onclick = doRedo;
+    $('#ds-zi').onclick = function(){ var vp = $('#ds-vp'); zoomAt(vp.clientWidth / 2, vp.clientHeight / 2, Z.k * 1.5); };
+    $('#ds-zo').onclick = function(){ var vp = $('#ds-vp'); zoomAt(vp.clientWidth / 2, vp.clientHeight / 2, Z.k / 1.5); };
+    $('#ds-zf').onclick = function(){ Z = { k:1, x:0, y:0 }; applyZ(); };
+    $('#ds-delt').onclick = function(){ if(selT < 0 || !texts[selT]) return; snapT(); texts.splice(selT, 1); selT = -1; selW = -1; $('#ds-t').value = ''; $('#ds-w').value = ''; draw(); };
     $('#ds-add').onclick = function(){ newLayer(); };
     $('#ds-del').onclick = function(){ if(layers.length > 1){ layers.splice(act, 1); act = Math.max(0, act - 1); listL(); draw(); } };
     $('#ds-dl').onclick = function(){ flat().toBlob(function(b){ var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'dessin.png'; a.click(); }); };
@@ -22259,6 +22296,11 @@ function lcLayoutMode(){
     $('#ds-allw').onclick = function(){ selW = -1; syncUI(); draw(); };
     box.querySelectorAll('.ds-sw').forEach(function(sw){ sw.onclick = function(){ $('#ds-col').value = sw.dataset.c; $('#ds-col').dispatchEvent(new Event('input')); }; });
     var v = $('#ds-view'); v.addEventListener('pointerdown', pd); v.addEventListener('pointermove', pm); v.addEventListener('pointerup', pu); v.addEventListener('pointercancel', pu); v.addEventListener('pointerleave', function(){ $('#ds-cur').style.display = 'none'; });
+    v.addEventListener('contextmenu', function(e){ e.preventDefault(); });
+    v.addEventListener('dblclick', function(e){ var h = hitText(pos(e)); if(h.hi < 0) return;   // double-clic sur un texte : on le modifie
+      tool = 'text'; $('#ds-txt').style.display = 'flex'; box.querySelectorAll('[data-t]').forEach(function(x){ x.style.outline = x.dataset.t === 'text' ? '2px solid #e0457b' : ''; });
+      selT = h.hi; selW = h.hw; syncUI(); draw(); $('#ds-t').focus(); });
+    var vp = $('#ds-vp'); vp.addEventListener('wheel', function(e){ e.preventDefault(); var r = vp.getBoundingClientRect(); zoomAt(e.clientX - r.left - vp.clientLeft, e.clientY - r.top - vp.clientTop, Z.k * Math.exp(-e.deltaY * 0.0016)); cur(e); }, { passive:false });
   }
   function newLayer(){ var c = document.createElement('canvas'); c.width = base.width; c.height = base.height; c.vis = true; layers.push(c); act = layers.length - 1; listL(); }
   function listL(){ var d = $('#ds-layers'); d.innerHTML = ''; layers.slice().reverse().forEach(function(l, k){ var i = layers.length - 1 - k, r = document.createElement('div'); r.style.cssText = 'display:flex;gap:4px;padding:3px;cursor:pointer;' + (i === act ? 'background:rgba(224,69,123,.3)' : '');
@@ -22267,7 +22309,22 @@ function lcLayoutMode(){
   function draw(){ var v = $('#ds-view'), g = v.getContext('2d'); g.clearRect(0, 0, v.width, v.height); g.drawImage(base, 0, 0); layers.forEach(function(l){ if(l.vis) g.drawImage(l, 0, 0); }); texts.forEach(function(o, i){ drawText(g, o, i === selT); }); if(shp) drawShape(g, shp); }
   function flat(){ var c = document.createElement('canvas'); c.width = base.width; c.height = base.height; var g = c.getContext('2d'); g.drawImage(base, 0, 0); layers.forEach(function(l){ if(l.vis) g.drawImage(l, 0, 0); }); texts.forEach(function(o){ drawText(g, o, false); }); return c; }
   function pos(e){ var v = $('#ds-view'), r = v.getBoundingClientRect(); return { x:(e.clientX - r.left) * v.width / r.width, y:(e.clientY - r.top) * v.height / r.height, p:(e.pressure && e.pointerType !== 'mouse') ? e.pressure : 0.6 }; }
-  function snap(){ var l = layers[act]; undo.push({ l:l, d:l.getContext('2d').getImageData(0, 0, l.width, l.height) }); if(undo.length > 25) undo.shift(); }
+  function snap(){ var l = layers[act]; undo.push({ l:l, d:l.getContext('2d').getImageData(0, 0, l.width, l.height) }); if(undo.length > 25) undo.shift(); redo = []; }
+  function snapT(){ undo.push({ t:JSON.stringify(texts) }); if(undo.length > 25) undo.shift(); redo = []; }
+  function doUndo(){ var u = undo.pop(); if(!u) return;
+    if(u.t !== undefined){ redo.push({ t:JSON.stringify(texts) }); texts = JSON.parse(u.t); selT = -1; selW = -1; }
+    else { var g = u.l.getContext('2d'); redo.push({ l:u.l, d:g.getImageData(0, 0, u.l.width, u.l.height) }); g.putImageData(u.d, 0, 0); }
+    draw(); }
+  function doRedo(){ var u = redo.pop(); if(!u) return;
+    if(u.t !== undefined){ undo.push({ t:JSON.stringify(texts) }); texts = JSON.parse(u.t); selT = -1; selW = -1; }
+    else { var g = u.l.getContext('2d'); undo.push({ l:u.l, d:g.getImageData(0, 0, u.l.width, u.l.height) }); g.putImageData(u.d, 0, 0); }
+    draw(); }
+  /* zoom de la zone de dessin : la toile est agrandie par CSS dans sa fenêtre, les coordonnées du dessin restent exactes */
+  function applyZ(){ var v = $('#ds-view'), vp = $('#ds-vp'); if(!v || !vp) return; var W = vp.clientWidth, H = vp.clientHeight;
+    if(Z.k <= 1.001){ Z.k = 1; Z.x = Z.y = 0; } else { Z.x = Math.min(0, Math.max(W * (1 - Z.k), Z.x)); Z.y = Math.min(0, Math.max(H * (1 - Z.k), Z.y)); }
+    v.style.transform = Z.k === 1 ? '' : 'translate(' + Z.x + 'px,' + Z.y + 'px) scale(' + Z.k + ')'; $('#ds-zv').textContent = Math.round(Z.k * 100) + '%'; }
+  function zoomAt(px, py, k2){ k2 = Math.max(1, Math.min(32, k2)); Z.x = px - (px - Z.x) * (k2 / Z.k); Z.y = py - (py - Z.y) * (k2 / Z.k); Z.k = k2; applyZ(); }
+  function hitText(q){ var hi = -1, hw = -1; for(var k = texts.length - 1; k >= 0; k--){ var o = texts[k]; if(q.x >= o.bx && q.x <= o.bx + o.bw && q.y >= o.by && q.y <= o.by + o.bh){ hi = k; o.words.forEach(function(w, j){ if(w.t !== '\n' && q.x >= w.x - 8 && q.x <= w.x + w.w + 8 && Math.abs(q.y - w.y) <= o.fs * .75) hw = j; }); break; } } return { hi:hi, hw:hw }; }
   function drawShape(g, a){ g.save(); g.globalAlpha = +$('#ds-op').value / 100; g.strokeStyle = g.fillStyle = color; g.lineWidth = size; g.lineCap = g.lineJoin = 'round'; g.beginPath();
     if(tool === 'line'){ g.moveTo(a.x0, a.y0); g.lineTo(a.x1, a.y1); g.stroke(); }
     else if(tool === 'rect'){ if($('#ds-fs').checked) g.fillRect(Math.min(a.x0, a.x1), Math.min(a.y0, a.y1), Math.abs(a.x1 - a.x0), Math.abs(a.y1 - a.y0)); else g.strokeRect(Math.min(a.x0, a.x1), Math.min(a.y0, a.y1), Math.abs(a.x1 - a.x0), Math.abs(a.y1 - a.y0)); }
@@ -22286,20 +22343,24 @@ function lcLayoutMode(){
     g.globalAlpha = 1;
   }
   function pd(e){
+    if(e.button === 1 || e.button === 2 || spaceDown){ e.preventDefault(); if(Z.k > 1){ pan = { x:e.clientX, y:e.clientY, ox:Z.x, oy:Z.y }; this.setPointerCapture(e.pointerId); this.style.cursor = 'grabbing'; } return; }
+    typingSnap = false;
     var q = pos(e), l = layers[act]; if(!l) return; this.setPointerCapture(e.pointerId);
     if(tool === 'pick'){ var px = flat().getContext('2d').getImageData(q.x | 0, q.y | 0, 1, 1).data; color = '#' + [0, 1, 2].map(function(i){ return ('0' + px[i].toString(16)).slice(-2); }).join(''); $('#ds-col').value = color; return; }
     if(tool === 'line' || tool === 'rect' || tool === 'ellipse'){ snap(); shp = { x0:q.x, y0:q.y, x1:q.x, y1:q.y }; return; }
     if(tool === 'fill'){ snap(); fill(q.x | 0, q.y | 0); draw(); return; }
     if(tool === 'text'){
       var hi = -1, hw = -1; for(var k = texts.length - 1; k >= 0; k--){ var o = texts[k]; if(q.x >= o.bx && q.x <= o.bx + o.bw && q.y >= o.by && q.y <= o.by + o.bh){ hi = k; o.words.forEach(function(w, j){ if(w.t !== '\n' && q.x >= w.x - 8 && q.x <= w.x + w.w + 8 && Math.abs(q.y - w.y) <= o.fs * .75) hw = j; }); break; } }
-      if(hi >= 0){ selT = hi; selW = hw; dragT = { sx:q.x, sy:q.y, ox:texts[hi].x, oy:texts[hi].y }; syncUI(); }
-      else { var t = $('#ds-t').value; if(!t.trim()){ selT = -1; selW = -1; draw(); return; } texts.push({ x:q.x, y:q.y, fs:Math.max(10, size * 2), words:mkWords(t, null) }); selT = texts.length - 1; selW = -1; syncUI(); }
+      if(hi >= 0){ selT = hi; selW = hw; dragT = { sx:q.x, sy:q.y, ox:texts[hi].x, oy:texts[hi].y, s:false }; syncUI(); }
+      else { var t = $('#ds-t').value; if(!t.trim()){ selT = -1; selW = -1; draw(); return; } snapT(); texts.push({ x:q.x, y:q.y, fs:Math.max(10, size * 2), words:mkWords(t, null) }); selT = texts.length - 1; selW = -1; syncUI(); }
       draw(); return; }
     snap(); down = true; last = q; stamp(l.getContext('2d'), q.x, q.y, q.p); draw();
   }
-  function pm(e){ cur(e); if(shp){ var qs = pos(e); shp.x1 = qs.x; shp.y1 = qs.y; draw(); return; } if(dragT){ var q0 = pos(e), o = texts[selT]; o.x = dragT.ox + q0.x - dragT.sx; o.y = dragT.oy + q0.y - dragT.sy; draw(); return; } if(!down) return; var q = pos(e), g = layers[act].getContext('2d'), d = Math.hypot(q.x - last.x, q.y - last.y), st = Math.max(1, size / 5), n = Math.ceil(d / st);
+  function pm(e){ if(pan){ Z.x = pan.ox + e.clientX - pan.x; Z.y = pan.oy + e.clientY - pan.y; applyZ(); return; } cur(e); if(shp){ var qs = pos(e); shp.x1 = qs.x; shp.y1 = qs.y; draw(); return; } if(dragT){ var q0 = pos(e), o = texts[selT]; if(!dragT.s && Math.hypot(q0.x - dragT.sx, q0.y - dragT.sy) > 3){ snapT(); dragT.s = true; } if(!dragT.s) return; o.x = dragT.ox + q0.x - dragT.sx; o.y = dragT.oy + q0.y - dragT.sy; draw(); return; } if(!down) return; var q = pos(e), g = layers[act].getContext('2d'), d = Math.hypot(q.x - last.x, q.y - last.y), st = Math.max(1, size / 5), n = Math.ceil(d / st);
     for(var i = 1; i <= n; i++) stamp(g, last.x + (q.x - last.x) * i / n, last.y + (q.y - last.y) * i / n, last.p + (q.p - last.p) * i / n); last = q; draw(); }
-  function pu(){ if(shp){ drawShape(layers[act].getContext('2d'), shp); shp = null; draw(); } down = null; dragT = null; }
+  function pu(){ if(shp){ drawShape(layers[act].getContext('2d'), shp); shp = null; draw(); } if(dragT && !dragT.s){ $('#ds-t').focus(); }
+    if(pan){ pan = null; $('#ds-view').style.cursor = 'crosshair'; }
+    down = null; dragT = null; }
   function rgba(h, a){ var c = parseInt(h.slice(1), 16); return 'rgba(' + (c >> 16) + ',' + ((c >> 8) & 255) + ',' + (c & 255) + ',' + a + ')'; }
   function wfont(o, w){ return (w.i ? 'italic ' : '') + (w.b ? 'bold ' : '') + o.fs + 'px Arial, sans-serif'; }
   function drawText(g, o, selected){
@@ -22323,7 +22384,7 @@ function lcLayoutMode(){
     $('#ds-b').checked = !!w.b; $('#ds-i').checked = !!w.i; $('#ds-u').checked = !!w.u; $('#ds-hl').checked = !!w.hl; $('#ds-ol').checked = !!w.ol; if(w.mk) $('#ds-mk').value = w.mk;
     if(w.color){ color = w.color; $('#ds-col').value = w.color; } size = Math.round(o.fs / 2); $('#ds-size').value = size; $('#ds-sv').textContent = size; }
   function upd(e){
-    if(tool !== 'text' || selT < 0 || !texts[selT]) return; var o = texts[selT], id = e && e.target && e.target.id, map = { 'ds-b':'b', 'ds-i':'i', 'ds-u':'u', 'ds-hl':'hl', 'ds-ol':'ol' };
+    if(tool !== 'text' || selT < 0 || !texts[selT]) return; if(!typingSnap){ snapT(); typingSnap = true; } var o = texts[selT], id = e && e.target && e.target.id, map = { 'ds-b':'b', 'ds-i':'i', 'ds-u':'u', 'ds-hl':'hl', 'ds-ol':'ol' };
     if(id === 'ds-t'){ o.words = mkWords($('#ds-t').value, o.words); selW = -1; if(!o.words.length){ texts.splice(selT, 1); selT = -1; } }
     else if(id === 'ds-w'){ var w = o.words[selW]; var v = $('#ds-w').value.trim(); if(w && w.t !== '\n' && v) w.t = v.replace(/\s+/g, '\u00a0'); }
     else if(id === 'ds-size'){ o.fs = Math.max(10, size * 2); }
@@ -22339,7 +22400,7 @@ function lcLayoutMode(){
     var p = photos[editTargetId]; curId = p ? draftKeyOf(p) : null; if(!p){ toast("Ouvre d'abord une photo dans Retouche.", true); return; } if(!box) build();
     var img = new Image(), u = URL.createObjectURL(dispFile(p));
     img.onload = function(){ var s = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight)); base = document.createElement('canvas'); base.width = Math.round(img.naturalWidth * s); base.height = Math.round(img.naturalHeight * s); base.getContext('2d').drawImage(img, 0, 0, base.width, base.height); URL.revokeObjectURL(u);
-      var v = $('#ds-view'); v.width = base.width; v.height = base.height; selT = -1; var cc = cache[curId]; if(cc && cc.w === base.width && cc.h === base.height){ layers = cc.layers; texts = cc.texts; act = layers.length - 1; undo = []; listL(); } else { layers = []; texts = []; undo = []; newLayer(); } draw(); box.style.display = 'flex'; $('[data-t="nib"]').click(); };
+      var v = $('#ds-view'); v.width = base.width; v.height = base.height; selT = -1; var cc = cache[curId]; if(cc && cc.w === base.width && cc.h === base.height){ layers = cc.layers; texts = cc.texts; act = layers.length - 1; undo = []; listL(); } else { layers = []; texts = []; undo = []; newLayer(); } draw(); box.style.display = 'flex'; redo = []; Z = { k:1, x:0, y:0 }; applyZ(); $('[data-t="nib"]').click(); };
     img.onerror = function(){ toast("Impossible de charger la photo.", true); }; img.src = u;
   }
   function close(){ if(layers && base) cache[curId] = { layers:layers, texts:texts, w:base.width, h:base.height }; box.style.display = 'none'; try{ saveStructure(); }catch(e){} }
@@ -22352,9 +22413,17 @@ function lcLayoutMode(){
         .then(function(ls){ cache[k] = { layers:ls, texts:(d.texts || []).map(function(t){ if(!t.words){ t.words = String(t.t || '').split(/\s+/).filter(Boolean).map(function(x){ return { t:x, color:t.color || '#000000', b:t.b, i:t.i, u:false, hl:t.hl, ol:t.ol, mk:'#fff176' }; }); } t.bx = t.by = t.bw = t.bh = 0; return t; }), w:d.w, h:d.h }; }); }); }
   };
   window.__addBarBtn('edit-dessin-btn', '🖌️', 'Dessin : crayon, plume, pinceau, formes, gomme, remplissage, texte (sur calques)', 907, open);
-  window.__kh.push(function(e){ if(!(box && box.style.display === 'flex')) return false; var inp = document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName);
-    if(e.key === 'Escape'){ close(); } else if((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !inp){ e.preventDefault(); $('#ds-undo').click(); }
-    else if((e.key === 'Delete' || e.key === 'Backspace') && selT >= 0 && !inp){ e.preventDefault(); var ob = texts[selT]; if(selW >= 0 && ob.words[selW] && ob.words.filter(function(x){ return x.t !== '\n'; }).length > 1){ ob.words.splice(selW, 1); selW = -1; syncUI(); } else { texts.splice(selT, 1); selT = -1; selW = -1; } draw(); }
+  window.addEventListener('keyup', function(e){ if(e.code === 'Space') spaceDown = false; });
+  window.__kh.push(function(e){ if(!(box && box.style.display === 'flex')) return false;
+    var ae = document.activeElement, typing = !!(ae && (ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && /^(text|search|number|email|url|password)$/i.test(ae.type || 'text'))));
+    /* Ctrl+Z / Ctrl+Y quelle que soit la disposition du clavier (AZERTY, cyrillique…) : on regarde la lettre ET la touche physique */
+    var kk = (e.key || '').toLowerCase(), mod = e.ctrlKey || e.metaKey,
+        isZ = kk === 'z' || (!/^[a-z]$/.test(kk) && e.code === 'KeyZ'), isY = kk === 'y' || (!/^[a-z]$/.test(kk) && e.code === 'KeyY');
+    if(e.key === 'Escape'){ close(); }
+    else if(mod && isZ && !e.shiftKey && !typing){ e.preventDefault(); doUndo(); }
+    else if(mod && ((isZ && e.shiftKey) || isY) && !typing){ e.preventDefault(); doRedo(); }
+    else if(e.code === 'Space' && !typing){ e.preventDefault(); spaceDown = true; }
+    else if((e.key === 'Delete' || e.key === 'Backspace') && selT >= 0 && !typing){ e.preventDefault(); snapT(); var ob = texts[selT]; if(selW >= 0 && ob.words[selW] && ob.words.filter(function(x){ return x.t !== '\n'; }).length > 1){ ob.words.splice(selW, 1); selW = -1; syncUI(); } else { texts.splice(selT, 1); selT = -1; selW = -1; } draw(); }
     return true; });
 })();
 </script>
